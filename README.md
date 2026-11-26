@@ -259,20 +259,44 @@ catclip --unpack bundle.txt
 
 ---
 
-## Configuration
+## Ignored files and configuration
 
 catclip skips `.gitignored` paths and paths matched by `.hiss` (the ignore config at `~/.config/catclip/.hiss`). Created automatically on first run.
 
 ```bash
-catclip --hiss             # edit ignore rules
-catclip --hiss-reset       # restore defaults
-catclip src/generated      # read this exact ignored folder
-catclip src --no-ignore    # read visible and ignored text files under src
+catclip src/generated        # read this exact ignored folder
+catclip src --no-ignore      # read visible and ignored text files under src
+
+catclip --hiss               # edit ignore rules
+catclip --hiss-reset         # restore defaults
+
+catclip --all-ignore-rules   # list every ignore rule in effect, .gitignore files included
 ```
 
 An exact ignored file or folder can be named directly. Ignore rules nested
 inside an explicitly named folder still apply. Use `--no-ignore` when you want
 to disable `.gitignore` and `.hiss` filtering throughout the selected targets.
+
+The reply format for chat agents is saved in the same folder, at
+`~/.config/catclip/unpack-reply-format-for-agents.md`, the first time you run
+`catclip --unpack-reply-format`. You can edit it. If your copy differs from
+catclip's version, catclip asks whether to switch to its version or keep yours.
+
+---
+
+## Local AI agents and scripts (no menus, token budgets)
+
+`--headless` works like `--print --quiet` and never asks anything: no picker, no tree, no confirmation. Output goes to stdout and errors to stderr. Where a person would get a menu, it fails with a message instead.
+
+```bash
+catclip . --no-ignore --paths --headless              # every file path, ignored ones included
+catclip src --headless -tl 32000                      # src, capped at about 32k tokens
+catclip . --metadata --then src --headless -tl 64000  # file report + src, 64k tokens in total
+```
+
+`--token-limit` (`-tl`) covers the whole command, `--then` scopes included. The budget is spent in output order, so the file report uses part of it before `src` starts. When the limit is reached, the last file is cut, marked `partial="true"`, and a note says where it stopped.
+
+For the full agent reference, run `catclip --help-all`.
 
 ---
 
