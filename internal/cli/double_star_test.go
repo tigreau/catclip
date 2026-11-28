@@ -109,7 +109,8 @@ func TestStartupPreflightRejectsDoubleStarBeforePicker(t *testing.T) {
 		{"src", "--only", "*.tsx", "--then", "docs", "--exclude", "***"},
 	} {
 		err := ValidateStartupPreflightArgs(args)
-		if err == nil || !strings.Contains(err.Error(), "do not support '**'") {
+		// Targets: "A target can't contain '**'" (v0.7.17); filters keep theirs.
+		if err == nil || !(strings.Contains(err.Error(), "do not support '**'") || strings.Contains(err.Error(), "can't contain '**'")) {
 			t.Fatalf("ValidateStartupPreflightArgs(%v) = %v, want doublestar rejection", args, err)
 		}
 	}

@@ -37,7 +37,9 @@ func globZeroMatchFormatter(r *Resolver, pattern string, colors platform.Palette
 	}
 	prefix := longestLiteralPathPrefix(pattern)
 	if prefix == "" || prefix == "." {
-		return func(scopeIndex int) string { return globWithoutLiteralPrefixWarning(pattern, scopeIndex, colors) }
+		return func(scopeIndex int) string {
+			return globWithoutLiteralPrefixWarning(pattern, r.Cfg.Headless, scopeIndex, colors)
+		}
 	}
 	suffix := strings.TrimPrefix(pattern, prefix+"/")
 	if suffix == pattern {
@@ -77,18 +79,71 @@ func binaryTargetInclusionHint(target string, noIgnore bool, colors platform.Pal
 		colors.Dim, colors.Reset, colors.OK, args, colors.Reset, colors.OK, args, colors.Reset, colors.Dim, colors.Reset)
 }
 
-func globWithoutLiteralPrefixWarning(pattern string, scopeIndex int, colors platform.Palette) string {
-	if core, ok := outerStarFuzzyCore(pattern); ok {
-		return fmt.Sprintf("%sWarning:%s No files matched %s%s.\n\n  %sTarget globs select files and '*' does not cross folders.%s\n  %sFor fuzzy file and folder navigation:%s\n    %scatclip %s%s",
-			colors.Warn, colors.Reset, SingleQuoted(pattern), diagnosticScopeSuffix(scopeIndex),
-			colors.Dim, colors.Reset,
-			colors.Dim, colors.Reset,
-			colors.OK, ShellQuoteArg(core), colors.Reset)
-	}
+// The target-pattern messages below are in plain words (user, 2026-11-29).
+// They were written for the code ("Target globs match complete filenames and
+// cwd-relative file paths; they do not fall back to fuzzy navigation", "target
+// '*' does not cross folders"); each case now says what the pattern looked
+// for, why nothing matched, and a blank line before what to run.
 
-	return fmt.Sprintf("%sWarning:%s No files matched %s%s.\n\n  %sTarget globs match complete filenames and cwd-relative file paths; they do not fall back to fuzzy navigation.%s",
+const (
+	patternPicksFiles = "A pattern picks files, not folders."
+	patternSymbols    = "In a pattern, * stands for any text, ? for one character and [abc] for one of the letters inside."
+	targetStarStays   = "In a target, * doesn't reach into subfolders."
+)
+
+// patternMissLine says what a pattern without a folder part looked for:
+// "ends in", "starts with", "contains", or "matches" for other shapes (then
+// the symbols line explains them). A pattern with a / is compared with the
+// path, so it says "file path".
+func patternMissLine(pattern string) (line string, shaped bool) {
+	p := collapseRepeatedStars(strings.ReplaceAll(pattern, "\\", "/"))
+	what := "file name in any folder"
+	if strings.Contains(p, "/") {
+		what = "file path"
+	}
+	inner := strings.Trim(p, "*")
+	plain := inner != "" && !strings.ContainsAny(inner, "*?[]")
+	switch {
+	case plain && strings.HasPrefix(p, "*") && strings.HasSuffix(p, "*"):
+		return fmt.Sprintf("No %s contains %s.", what, SingleQuoted(inner)), true
+	case plain && strings.HasPrefix(p, "*"):
+		return fmt.Sprintf("No %s ends in %s.", what, SingleQuoted(inner)), true
+	case plain && strings.HasSuffix(p, "*"):
+		return fmt.Sprintf("No %s starts with %s.", what, SingleQuoted(inner)), true
+	}
+	return fmt.Sprintf("No %s matches %s.", what, SingleQuoted(pattern)), false
+}
+
+func globWithoutLiteralPrefixWarning(pattern string, headless bool, scopeIndex int, colors platform.Palette) string {
+	line, shaped := patternMissLine(pattern)
+	explain := "  " + colors.Dim + line + "\n"
+	if !shaped {
+		explain += "  " + patternSymbols + "\n"
+	}
+	explain += "  " + patternPicksFiles + colors.Reset
+	next := everyFileHint(".", headless, colors)
+	if core, ok := outerStarFuzzyCore(pattern); ok {
+		next = fmt.Sprintf("  %sTo search file and folder names loosely:%s\n    %scatclip %s%s",
+			colors.Dim, colors.Reset, colors.OK, ShellQuoteArg(core), colors.Reset)
+	}
+	return fmt.Sprintf("%sWarning:%s No files matched %s%s.\n\n%s\n\n%s",
 		colors.Warn, colors.Reset, SingleQuoted(pattern), diagnosticScopeSuffix(scopeIndex),
-		colors.Dim, colors.Reset)
+		explain, next)
+}
+
+// folderPatternExplanation explains a pattern inside an existing folder that
+// matched nothing: ending in /, only stars, or a name pattern.
+// ignored: the folder is ignored, so catclip can't say what is in it.
+func folderPatternExplanation(pattern, prefix, suffix string, directoryShaped, ignored bool, colors platform.Palette) string {
+	switch {
+	case directoryShaped:
+		return fmt.Sprintf("  %sA pattern picks files, and a file path never ends in '/'.%s", colors.Dim, colors.Reset)
+	case globSuffixIsOnlyStars(suffix) && !ignored:
+		return fmt.Sprintf("  %s%s only looks at files directly in %s, and there are none.\n  %s%s",
+			colors.Dim, SingleQuoted(pattern), SingleQuoted(prefix), targetStarStays, colors.Reset)
+	}
+	return fmt.Sprintf("  %s%s only looks at files directly in %s.\n  %s%s",
+		colors.Dim, SingleQuoted(pattern), SingleQuoted(prefix), targetStarStays, colors.Reset)
 }
 
 // unresolvedGlobPrefixWarning: a target pattern whose folder part does not
@@ -101,7 +156,7 @@ func globWithoutLiteralPrefixWarning(pattern string, scopeIndex int, colors plat
 // app/product) as a contradiction, and the file list alone led them to the
 // right file.
 func unresolvedGlobPrefixWarning(pattern, prefix, nearest string, headless bool, scopeIndex int, colors platform.Palette) string {
-	return fmt.Sprintf("%sWarning:%s No files matched %s%s.\n\n  %sThe folder %s doesn't exist.%s\n%s",
+	return fmt.Sprintf("%sWarning:%s No files matched %s%s.\n\n  %sThe folder %s doesn't exist.%s\n\n%s",
 		colors.Warn, colors.Reset, SingleQuoted(pattern), diagnosticScopeSuffix(scopeIndex),
 		colors.Dim, SingleQuoted(prefix), colors.Reset,
 		everyFileHint(nearest, headless, colors))
@@ -135,51 +190,29 @@ func (r *Resolver) nearestExistingFolder(rel string) string {
 }
 
 func visibleGlobZeroMatchWarning(pattern, prefix, suffix string, scopeIndex int, directoryShaped bool, colors platform.Palette) string {
-	if directoryShaped {
-		return fmt.Sprintf("%sWarning:%s No files matched %s%s.\n\n  %sTarget globs match files, not directory names; file paths do not end in '/'.%s\n  %sTo include everything below %s:%s\n    %scatclip %s%s",
-			colors.Warn, colors.Reset, SingleQuoted(pattern), diagnosticScopeSuffix(scopeIndex),
-			colors.Dim, colors.Reset,
-			colors.Dim, SingleQuoted(prefix+"/"), colors.Reset,
-			colors.OK, ShellQuoteArg(prefix), colors.Reset)
+	next := fmt.Sprintf("  %sTo copy everything in %s:%s\n    %scatclip %s%s",
+		colors.Dim, SingleQuoted(prefix), colors.Reset, colors.OK, ShellQuoteArg(prefix), colors.Reset)
+	if !directoryShaped && !globSuffixIsOnlyStars(suffix) {
+		next = fmt.Sprintf("  %sTo search %s and its subfolders:%s\n    %scatclip %s --only %s%s",
+			colors.Dim, SingleQuoted(prefix), colors.Reset,
+			colors.OK, ShellQuoteArg(prefix), ShellQuoteArg(recursiveGlobFilterPattern(pattern, suffix)), colors.Reset)
 	}
-	if globSuffixIsOnlyStars(suffix) {
-		return fmt.Sprintf("%sWarning:%s No files matched %s%s.\n\n  %s%s checks direct files in %s; target '*' does not cross folders.%s\n  %sTo include everything below %s:%s\n    %scatclip %s%s",
-			colors.Warn, colors.Reset, SingleQuoted(pattern), diagnosticScopeSuffix(scopeIndex),
-			colors.Dim, SingleQuoted(pattern), SingleQuoted(prefix+"/"), colors.Reset,
-			colors.Dim, SingleQuoted(prefix+"/"), colors.Reset,
-			colors.OK, ShellQuoteArg(prefix), colors.Reset)
-	}
-	filterPattern := recursiveGlobFilterPattern(pattern, suffix)
-
-	return fmt.Sprintf("%sWarning:%s No files matched %s%s.\n\n  %s%s checks %s directly in %s%s.%s\n  %sTo search recursively below %s:%s\n    %scatclip %s --only %s%s",
+	return fmt.Sprintf("%sWarning:%s No files matched %s%s.\n\n%s\n\n%s",
 		colors.Warn, colors.Reset, SingleQuoted(pattern), diagnosticScopeSuffix(scopeIndex),
-		colors.Dim, SingleQuoted(pattern), SingleQuoted(suffix), SingleQuoted(prefix+"/"), starClause(pattern), colors.Reset,
-		colors.Dim, SingleQuoted(prefix+"/"), colors.Reset,
-		colors.OK, ShellQuoteArg(prefix), ShellQuoteArg(filterPattern), colors.Reset)
+		folderPatternExplanation(pattern, prefix, suffix, directoryShaped, false, colors), next)
 }
 
 func ignoredGlobZeroMatchWarning(pattern, prefix, suffix, source string, scopeIndex int, directoryShaped bool, colors platform.Palette) string {
-	if directoryShaped {
-		return fmt.Sprintf("%sWarning:%s %s is ignored by %s%s%s.\n\n  %sTarget globs match files, not directory names; file paths do not end in '/'.%s\n  %sName the ignored directory directly:%s\n    %scatclip %s%s",
-			colors.Warn, colors.Reset, SingleQuoted(prefix+"/"), source, colors.Reset, diagnosticScopeSuffix(scopeIndex),
+	next := fmt.Sprintf("  %sTo include it anyway, name the folder:%s\n    %scatclip %s%s",
+		colors.Dim, colors.Reset, colors.OK, ShellQuoteArg(prefix), colors.Reset)
+	if !directoryShaped && !globSuffixIsOnlyStars(suffix) {
+		next = fmt.Sprintf("  %sTo include it anyway, name the folder and filter it:%s\n    %scatclip %s --only %s%s",
 			colors.Dim, colors.Reset,
-			colors.Dim, colors.Reset,
-			colors.OK, ShellQuoteArg(prefix), colors.Reset)
+			colors.OK, ShellQuoteArg(prefix), ShellQuoteArg(recursiveGlobFilterPattern(pattern, suffix)), colors.Reset)
 	}
-	if globSuffixIsOnlyStars(suffix) {
-		return fmt.Sprintf("%sWarning:%s %s is ignored by %s%s%s.\n\n  %s%s checks direct files in %s; target '*' does not cross folders.%s\n  %sName the ignored directory directly:%s\n    %scatclip %s%s",
-			colors.Warn, colors.Reset, SingleQuoted(prefix+"/"), source, colors.Reset, diagnosticScopeSuffix(scopeIndex),
-			colors.Dim, SingleQuoted(pattern), SingleQuoted(prefix+"/"), colors.Reset,
-			colors.Dim, colors.Reset,
-			colors.OK, ShellQuoteArg(prefix), colors.Reset)
-	}
-	filterPattern := recursiveGlobFilterPattern(pattern, suffix)
-
-	return fmt.Sprintf("%sWarning:%s %s is ignored by %s%s%s.\n\n  %s%s checks %s directly in %s%s.%s\n  %sName the ignored directory, then filter it:%s\n    %scatclip %s --only %s%s",
-		colors.Warn, colors.Reset, SingleQuoted(prefix+"/"), source, colors.Reset, diagnosticScopeSuffix(scopeIndex),
-		colors.Dim, SingleQuoted(pattern), SingleQuoted(suffix), SingleQuoted(prefix+"/"), starClause(pattern), colors.Reset,
-		colors.Dim, colors.Reset,
-		colors.OK, ShellQuoteArg(prefix), ShellQuoteArg(filterPattern), colors.Reset)
+	return fmt.Sprintf("%sWarning:%s %s is ignored by %s%s%s.\n\n%s\n\n%s",
+		colors.Warn, colors.Reset, SingleQuoted(prefix), source, colors.Reset, diagnosticScopeSuffix(scopeIndex),
+		folderPatternExplanation(pattern, prefix, suffix, directoryShaped, true, colors), next)
 }
 
 func globSuffixIsOnlyStars(suffix string) bool {
@@ -187,25 +220,25 @@ func globSuffixIsOnlyStars(suffix string) bool {
 	return normalized != "" && strings.Trim(normalized, "*") == ""
 }
 
+// unsupportedTargetDoublestarMessage is discovery's copy of the startup check's
+// text (cli.TargetDoubleStarMessage; discovery may not import cli), for
+// targets that reach discovery directly. Keep the two in step.
 func unsupportedTargetDoublestarMessage(pattern string) string {
-	if core, ok := outerStarFuzzyCore(pattern); ok {
-		deterministic := collapseRepeatedStars(pattern)
-		return fmt.Sprintf("Error: Positional target patterns do not support '**': %s.\n\n  For fuzzy file and folder navigation:\n    catclip %s\n\n  For a deterministic filename glob:\n    catclip %s",
-			SingleQuoted(pattern), ShellQuoteArg(core), ShellQuoteArg(deterministic))
+	folder := longestLiteralPathPrefix(strings.ReplaceAll(pattern, "\\", "/"))
+	if folder == "" {
+		folder = "."
 	}
-
-	prefix := longestLiteralPathPrefix(pattern)
-	if prefix == "" || prefix == "." {
-		prefix = "."
+	base := collapseRepeatedStars(path.Base(strings.ReplaceAll(pattern, "\\", "/")))
+	head := fmt.Sprintf("Error: A target can't contain '**' (got %s).\n\n", SingleQuoted(pattern))
+	in := " in " + SingleQuoted(folder)
+	if folder == "." {
+		in = ""
 	}
-	base := path.Base(strings.ReplaceAll(pattern, "\\", "/"))
-	if base == "**" || base == "." || base == "/" {
-		return fmt.Sprintf("Error: Positional target patterns do not support '**': %s.\n\n  Use a directory target for recursive traversal:\n    catclip %s",
-			SingleQuoted(pattern), ShellQuoteArg(prefix))
+	if strings.Trim(base, "*") == "" || base == "." || base == "/" {
+		return head + fmt.Sprintf("  To copy every file%s:\n    catclip %s", in, ShellQuoteArg(folder))
 	}
-	base = collapseRepeatedStars(base)
-	return fmt.Sprintf("Error: Positional target patterns do not support '**': %s.\n\n  Use a directory target plus --only for recursive file matching:\n    catclip %s --only %s",
-		SingleQuoted(pattern), ShellQuoteArg(prefix), ShellQuoteArg(base))
+	return head + fmt.Sprintf("  To search every folder%s, name the folder and filter it:\n    catclip %s --only %s",
+		in, ShellQuoteArg(folder), ShellQuoteArg(base))
 }
 
 // outerStarFuzzyCore is diagnostic-only. It recognizes the old wrapper-star
@@ -507,16 +540,6 @@ func missingPathWarning(target string, scopeIndex int, colors platform.Palette) 
 	}
 	fmt.Fprintf(&b, "\n  %sA file name alone or a folder is found anywhere in the project:%s %scatclip %s%s", colors.Dim, colors.Reset, colors.OK, ShellQuoteArg(base), colors.Reset)
 	return b.String()
-}
-
-// starClause explains that a target's * stays in one folder, but only when
-// the target has a *: for app/[zz]/page.tsx the clause sent readers looking
-// for a * that is not there (v0.7.17).
-func starClause(pattern string) string {
-	if strings.Contains(pattern, "*") {
-		return "; target '*' does not cross folders"
-	}
-	return ""
 }
 
 // folderIgnoredEntries reports which direct entries of dir the ignore rules

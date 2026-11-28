@@ -77,8 +77,8 @@ func TestRunWrapperStarZeroMatchStaysGlobAndOffersPlainFuzzyMigration(t *testing
 	message := stderr.String()
 	for _, want := range []string{
 		"No files matched '*layout/Footer*'",
-		"Target globs select files",
-		"For fuzzy file and folder navigation:",
+		"No file path contains 'layout/Footer'.",
+		"To search file and folder names loosely:",
 		"catclip layout/Footer",
 	} {
 		if !strings.Contains(message, want) {
@@ -104,7 +104,7 @@ func TestRunSlashlessGlobZeroMatchDoesNotUsePlainTargetVocabulary(t *testing.T) 
 		t.Fatal("expected anchored slashless glob to match no files")
 	}
 	message := stderr.String()
-	for _, want := range []string{"No files matched '*_test'", "Target globs match complete filenames"} {
+	for _, want := range []string{"No files matched '*_test'", "No file name in any folder ends in '_test'."} {
 		if !strings.Contains(message, want) {
 			t.Fatalf("slashless glob diagnostic missing %q:\n%s", want, message)
 		}
@@ -126,8 +126,8 @@ func TestRunRejectsWrapperDoublestarWithTwoTruthfulMigrations(t *testing.T) {
 		t.Fatal("expected positional doublestar rejection")
 	}
 	for _, want := range []string{
-		"Positional target patterns do not support '**'",
-		"Use a directory target plus --only",
+		"A target can't contain '**' (got '**auth**').",
+		"To search every folder, name the folder and filter it:",
 		`catclip . --only '*auth*'`,
 	} {
 		if !strings.Contains(err.Error(), want) {

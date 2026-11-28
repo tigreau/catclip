@@ -65,14 +65,28 @@ func renderUnsupportedTargetDoubleStar(value string) string {
 	if prefix == "" {
 		prefix = "."
 	}
-	rawBase := path.Base(strings.ReplaceAll(value, "\\", "/"))
-	if strings.Trim(rawBase, "*") == "" || rawBase == "" || rawBase == "." || rawBase == "/" {
-		return fmt.Sprintf("Error: Positional target patterns do not support '**': %s.\n\n  Use a directory target for recursive traversal:\n    catclip %s",
-			singleQuoted(value), shellQuoteHint(prefix))
+	return TargetDoubleStarMessage(value, prefix, collapseAdjacentStars(path.Base(strings.ReplaceAll(value, "\\", "/"))))
+}
+
+// TargetDoubleStarMessage is the error for a target with '**', in plain
+// words (user, 2026-11-29; was "Positional target patterns do not support
+// '**'" with "directory target ... recursive file matching"). folder is the
+// part before the first pattern ("." for none), base the last part with
+// repeated stars collapsed. internal/discovery keeps a copy of this text
+// (targetDoubleStarMessage): it may not import this package.
+func TargetDoubleStarMessage(value, folder, base string) string {
+	// Name the target: with several targets the reader must know which one
+	// (the same "(got ...)" form as --token-limit).
+	head := fmt.Sprintf("Error: A target can't contain '**' (got %s).\n\n", singleQuoted(value))
+	in := " in " + singleQuoted(folder)
+	if folder == "." {
+		in = ""
 	}
-	base := collapseAdjacentStars(rawBase)
-	return fmt.Sprintf("Error: Positional target patterns do not support '**': %s.\n\n  Use a directory target plus --only for recursive file matching:\n    catclip %s --only %s",
-		singleQuoted(value), shellQuoteHint(prefix), shellQuoteHint(base))
+	if strings.Trim(base, "*") == "" || base == "." || base == "/" {
+		return head + fmt.Sprintf("  To copy every file%s:\n    catclip %s", in, shellQuoteHint(folder))
+	}
+	return head + fmt.Sprintf("  To search every folder%s, name the folder and filter it:\n    catclip %s --only %s",
+		in, shellQuoteHint(folder), shellQuoteHint(base))
 }
 
 func literalPrefixBeforeDoubleStar(value string) string {

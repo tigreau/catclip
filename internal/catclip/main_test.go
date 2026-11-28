@@ -2672,7 +2672,7 @@ func TestRunGlobZeroMatchVisibleParent(t *testing.T) {
 	if strings.Contains(stderrText, "If the parent directory is ignored, use --include to allow it first") {
 		t.Fatalf("visible-parent glob should NOT show the misleading --include hint, got:\n%s", stderrText)
 	}
-	if !strings.Contains(stderrText, "target '*' does not cross folders") {
+	if !strings.Contains(stderrText, "In a target, * doesn't reach into subfolders.") {
 		t.Fatalf("expected anchoring explanation, got:\n%s", stderrText)
 	}
 	if strings.Contains(stderrText, "**") {
@@ -2740,7 +2740,7 @@ func TestRunDirectoryShapedGlobZeroMatchSuggestsExactDirectory(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	_ = run(cfg, &stdout, &stderr)
 	message := stderr.String()
-	if !strings.Contains(message, "Target globs match files, not directory names") {
+	if !strings.Contains(message, "A pattern picks files, and a file path never ends in '/'.") {
 		t.Fatalf("expected file-vs-directory explanation, got:\n%s", message)
 	}
 	if !strings.Contains(message, "catclip internal") {
@@ -2781,7 +2781,7 @@ func TestRunIgnoredDirectoryShapedGlobSuggestsAuthorizedDirectory(t *testing.T) 
 	var stdout, stderr bytes.Buffer
 	_ = run(cfg, &stdout, &stderr)
 	message := stderr.String()
-	if !strings.Contains(message, "is ignored by .gitignore") || !strings.Contains(message, "Target globs match files, not directory names") {
+	if !strings.Contains(message, "is ignored by .gitignore") || !strings.Contains(message, "A pattern picks files, and a file path never ends in '/'.") {
 		t.Fatalf("expected ignored directory-glob explanation, got:\n%s", message)
 	}
 	if !strings.Contains(message, "catclip generated") {
@@ -2843,7 +2843,7 @@ func TestRunGlobZeroMatchMissingPrefixUsesFuzzyTargetGuidanceWithoutInclude(t *t
 	// Plain words (user, 2026-11-29): the folder is missing, and the nearest
 	// existing folder (here the project) can be seen as a tree.
 	for _, want := range []string{
-		"The folder 'common' doesn't exist.\n  To see every file as a tree, without copying (both do the same):\n    catclip . -ot\n    catclip . --only-tree",
+		"The folder 'common' doesn't exist.\n\n  To see every file as a tree, without copying (both do the same):\n    catclip . -ot\n    catclip . --only-tree",
 	} {
 		if !strings.Contains(message, want) {
 			t.Fatalf("missing %q in:\n%s", want, message)
@@ -2911,7 +2911,7 @@ func TestRunRejectsPositionalTargetDoublestar(t *testing.T) {
 		if err == nil {
 			t.Fatalf("expected positional target %q to reject doublestar", tc.target)
 		}
-		if !strings.Contains(err.Error(), "Positional target patterns do not support '**'") {
+		if !strings.Contains(err.Error(), "A target can't contain '**'") {
 			t.Fatalf("expected positional doublestar error for %q, got: %v", tc.target, err)
 		}
 		if !strings.Contains(err.Error(), tc.hint) {
