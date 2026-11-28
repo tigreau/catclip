@@ -72,6 +72,19 @@ func TestEveryHelpExampleHasValidCatclipSyntax(t *testing.T) {
 			if example.Kind == HelpExampleInteractive || example.Kind == HelpExampleStdin {
 				return
 			}
+			// Standalone actions have their own parsers.
+			switch {
+			case IsUnpackReplyFormatRequest(args):
+				if _, err := ParseUnpackReplyFormatArgs(args); err != nil {
+					t.Fatalf("displayed command does not parse: %v\ncommand: %s", err, example.Command)
+				}
+				return
+			case IsUnpackRequest(args):
+				if _, err := ParseUnpackArgs(args); err != nil {
+					t.Fatalf("displayed command does not parse: %v\ncommand: %s", err, example.Command)
+				}
+				return
+			}
 			if _, err := ParseArgs(args); err != nil {
 				t.Fatalf("displayed command does not parse: %v\ncommand: %s\nargv: %#v", err, example.Command, args)
 			}

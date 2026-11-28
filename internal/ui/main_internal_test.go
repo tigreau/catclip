@@ -1634,7 +1634,7 @@ func TestEmptyScopeAfterBothInclusionsReturnsNoFilesWithoutReopeningPicker(t *te
 	t.Setenv("CATCLIP_FZF", filepath.Join(t.TempDir(), "must-not-run-fzf"))
 
 	_, err := chooseStartupModifierChoiceWithProgress([]string{"empty", "--no-ignore", "-wb"}, "", 1)
-	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "no text files found") {
+	if err == nil || !strings.Contains(err.Error(), "'empty' has no files, not even ignored ones.") {
 		t.Fatalf("empty no-ignore scope error = %v, want normal no-files result", err)
 	}
 }
@@ -1797,7 +1797,7 @@ exit 91
 	if err == nil {
 		t.Fatal("expected empty current scope to stop with no-files-found error")
 	}
-	if !strings.Contains(err.Error(), "No text files found matching your criteria.") {
+	if !strings.Contains(err.Error(), "--exclude '*' removed every file.") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }

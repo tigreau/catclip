@@ -3,8 +3,9 @@ package output
 import "github.com/tigreau/catclip/internal/command"
 
 // ValidateRawPlan rejects --raw paired with output kinds that can't
-// flow through the bareword path: --paths (which is a separate
-// section, not a file emission) and snippet/diff modes (which produce
+// flow through the bareword path: --metadata (a report, not file
+// contents) and snippet/diff modes. --paths is allowed (v0.7.17): a path
+// list is already plain, so --raw leaves it as it is. Snippet/diff modes (which produce
 // multi-block payloads that need the <file ...> wrapper to stay
 // attributable).
 //
@@ -17,8 +18,11 @@ func ValidateRawPlan(cfg EmitConfig, plan Plan) error {
 		return nil
 	}
 	for _, item := range plan.items {
+		if item.kind == SectionKindPaths {
+			continue // already plain; --raw leaves path lists as they are (v0.7.17)
+		}
 		if item.kind != SectionKindFiles {
-			return newUsageError("Error: --raw cannot be combined with --paths.")
+			return newUsageError("Error: --raw cannot be combined with --metadata.")
 		}
 		switch item.mode {
 		case command.EntryModeSnippet:

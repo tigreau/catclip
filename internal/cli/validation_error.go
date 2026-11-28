@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -65,11 +66,11 @@ func renderValidationFailure(e ValidationFailure) string {
 			return fmt.Sprintf("Error: %s takes no value.\n  Put targets before modifiers, or start a new scope with --then.", e.Flag)
 		}
 	case ReasonBarePlaceholderOrder:
-		return "Error: bare -- can only be followed by another bare -- in the same scope.\n  It opens interactive modifier selection, so explicit modifiers and values cannot appear to its right."
+		return "Error: -- opens the filter menu, so nothing can come after it.\n  Put other flags before it. Only another -- or --then may follow."
 	case ReasonBarePlaceholderInteractiveOnly:
-		return "Error: -- opens interactive modifier selection.\n  Run catclip in an interactive terminal, or remove the trailing --."
+		return "Error: -- opens the filter menu.\n  Run catclip in an interactive terminal, or remove the trailing --."
 	case ReasonBarePlaceholderHeadlessMode:
-		return "Error: -- opens interactive modifier selection, which is unavailable in headless mode (--headless).\n  Replace -- with explicit modifiers (--only, --recent, --snippet, ...), or drop --headless to run interactively."
+		return "Error: -- opens the filter menu, which --headless doesn't allow.\n  Put the filters in the command instead (--only, --recent, --snippet, ...), or drop --headless."
 	case ReasonDiffStandalone:
 		return "Error: --diff is no longer a standalone modifier.\n  Use --changed-diff, --staged-diff, or --unstaged-diff."
 	case ReasonMissingDiffSelector:
@@ -119,6 +120,11 @@ func renderValidationFailure(e ValidationFailure) string {
 	case ReasonRepeatedOutputMode:
 		return fmt.Sprintf("Error: %s cannot be repeated in the same scope.\n  %s already commits the scope to an output mode.\n  Start a new scope with --then.", e.Flag, e.Flag)
 	case ReasonTerminalBoundaryOrder:
+		if e.NextFlag != "" {
+			// Name the fix (v0.7.17, from the agent role-play): usually the
+			// flag just belongs before the output form, as for --snippet.
+			return fmt.Sprintf("Error: %s finalizes the current scope.\n  No later same-scope modifiers are allowed after %s.\n  Put %s before %s, or start a new scope with --then.", e.BoundaryFlag, e.BoundaryFlag, e.NextFlag, e.BoundaryFlag)
+		}
 		return fmt.Sprintf("Error: %s finalizes the current scope.\n  No later same-scope modifiers are allowed after %s.\n  Start a new scope with --then.", e.BoundaryFlag, e.BoundaryFlag)
 	case ReasonNoIgnoreAfterModifier:
 		return "Error: --no-ignore must come before other modifiers in the same scope.\n  It changes which files enter the scope, so filters must come after it.\n  Move --no-ignore before other modifiers, or start a new scope with --then."
@@ -171,7 +177,10 @@ func MetadataOutputConflictError(flag string) error {
 }
 
 func UnknownOptionError(value string) error {
-	return newUsageError("Error: Unknown option %s\n  Run 'catclip --help' for available options.", singleQuoted(value))
+	return UsageError{
+		Message:       fmt.Sprintf("Error: Unknown flag %s\n  Run 'catclip --help' for every flag.", singleQuoted(value)),
+		UnknownOption: value,
+	}
 }
 
 func ValidateSnippetContext(value int) error {
@@ -190,7 +199,7 @@ func LinesEndBeforeStartError(end, start int) error {
 }
 
 func LinesInvalidValueError(value string) error {
-	return newUsageError("Error: --lines expects line numbers: --lines [START [END]]\n  START and END must be integers (got %q).", value)
+	return newUsageError("Error: --lines expects line numbers: --lines [START [END]]\n  START and END must be integers (got %q).\n  Example: --lines 1 20", value)
 }
 
 func NoIgnoreMissingPositionalTargetError() error {
@@ -217,16 +226,40 @@ func UnsupportedDoubleStarError(surface, value string) error {
 	}
 }
 
-// RegexModifierExtraValueError fires when a bare token follows a regex
+// RegexModifierExtraValueError fires when bare tokens follow a regex
 // modifier (--contains REGEX or --snippet REGEX [N]). The usual cause
-// is an unquoted regex with spaces that the shell split into separate
-// args, so the hint reconstructs the quoted form.
-func RegexModifierExtraValueError(flag, regex, extra string) error {
+// is an unquoted pattern that the shell split into separate args. catclip
+// cannot tell whether a phrase or any of the words was meant, so it offers
+// both, with every extra word (v0.7.17, user 2026-11-27: the hint used to
+// show only the next word, so `--contains TODO FIXME XXX` lost XXX).
+func RegexModifierExtraValueError(flag, regex string, extra []string) error {
 	takes := "one regex (quote it if it contains spaces)"
 	if flag == "--snippet" {
 		takes += " and an optional context number"
 	}
-	return newUsageError("Error: %s takes %s, got extra value %q.\n  Did you mean: %s %s", flag, takes, extra, flag, shellEnforceSingleQuote(regex+" "+extra))
+	label := "value"
+	if len(extra) > 1 {
+		label = "values"
+	}
+	quoted := make([]string, len(extra))
+	for i, word := range extra {
+		quoted[i] = strconv.Quote(word)
+	}
+	words := append([]string{regex}, extra...)
+	return newUsageError("Error: %s takes %s, got extra %s %s.\n  To match the phrase:     %s %s\n  To match any of them:    %s %s",
+		flag, takes, label, strings.Join(quoted, " "),
+		flag, shellEnforceSingleQuote(strings.Join(words, " ")),
+		flag, shellEnforceSingleQuote(strings.Join(words, "|")))
+}
+
+// ExtraRegexWords returns the bare tokens after a regex modifier's value,
+// up to the next flag-shaped token.
+func ExtraRegexWords(args []string, from int) []string {
+	var words []string
+	for i := from; i < len(args) && !strings.HasPrefix(args[i], "-"); i++ {
+		words = append(words, args[i])
+	}
+	return words
 }
 
 func NoValueModifierError(flag string) error {

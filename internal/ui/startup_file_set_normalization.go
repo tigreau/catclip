@@ -75,12 +75,12 @@ func normalizeSymbolicInteractiveFileSetValues(values []string) ([]string, bool,
 		if _, err := discovery.ClassifyStageValue(value); err != nil {
 			return nil, false, err
 		}
-		// Windows forbids wildcard characters in filenames, and Lstat reports
-		// ERROR_INVALID_NAME rather than a not-exist error for these values.
-		// The literal-wildcard safeguard is therefore both unnecessary and
-		// misleading there: every successfully classified wildcard row is
-		// symbolic by construction.
-		if runtime.GOOS == "windows" {
+		// Windows forbids * and ? in filenames, and Lstat reports
+		// ERROR_INVALID_NAME rather than a not-exist error for these values,
+		// so a value with them is symbolic by construction. [ and ] are
+		// allowed on Windows (Next.js app/[page]/ on this machine), so those
+		// values still need the check (v0.7.17).
+		if runtime.GOOS == "windows" && strings.ContainsAny(normalized, "*?") {
 			continue
 		}
 		if _, err := os.Lstat(filepath.FromSlash(normalized)); err == nil {

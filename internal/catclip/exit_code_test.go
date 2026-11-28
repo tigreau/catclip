@@ -124,8 +124,9 @@ func TestExitCodeForDiscoveryUsageError(t *testing.T) {
 	if got := exitErr.ExitCode(); got != 2 {
 		t.Fatalf("exit code = %d, want 2 (discovery usage error)\noutput: %s", got, string(out))
 	}
-	if !strings.Contains(string(out), "Absolute paths not allowed") {
-		t.Fatalf("output missing 'Absolute paths not allowed' message\noutput: %s", string(out))
+	// Since v0.7.17 a full path outside the folder names the cd that works.
+	if !strings.Contains(string(out), "is outside this folder") {
+		t.Fatalf("output missing 'is outside this folder' message\noutput: %s", string(out))
 	}
 }
 

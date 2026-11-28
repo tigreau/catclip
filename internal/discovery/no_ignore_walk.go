@@ -93,7 +93,7 @@ func (r *Resolver) expandRetainedEntriesUnderNoIgnore(scope command.ExecutionSco
 		if target == "" {
 			target = "."
 		}
-		if hasGlobChars(target) {
+		if r.isPatternTarget(target) {
 			if strings.Contains(target, "**") {
 				return nil, true, newUsageError("%s", unsupportedTargetDoublestarMessage(target))
 			}

@@ -2,7 +2,7 @@
 
 catclip is a context gatherer for LLMs. This is the Go rewrite of the original Bash implementation.
 
-This file is the single reference for current architecture and product rules. Last checked against the v0.7.16 source on 2026-11-23: code identifiers, document links, numeric limits and the behavior added through v0.7.16. Historical benchmark figures describe their recorded workloads, not universal latency guarantees.
+This file is the single reference for current architecture and product rules. Historical benchmark figures describe their recorded workloads, not universal latency guarantees.
 
 ## How to use this file
 
@@ -58,7 +58,7 @@ The target picker, filter menu, value pickers and output picker build a command 
 | --- | --- |
 | Selection | [1 Truthful views](#1-selection-and-payload-views-must-be-truthful) · [2 Working-tree paths](#2-working-tree-paths-win) · [3 Selector badges](#3-selectors-drive-status-ui) · [4 Explicit ignored roots](#4-explicit-roots-can-enter-ignored-paths) · [5 Exact beats fuzzy](#5-exact-beats-fuzzy) · [6 Scopes and merging](#6-one-scope-one-meaning) · [7 Stage order](#7-stage-order-is-semantic) · [11 Binary detection](#11-decoded-nul-defines-binary-content) · [12 No silent skips](#12-no-silent-skips) · [31 File inclusion](#31-file-inclusion-is-scope-local) · [32 No `--include`](#32---include-stays-removed) |
 | Output | [8 Single writer](#8-single-writer-integrity) · [16 Sinks and binaries](#16-same-plain-payload-different-sink) · [25 Bounded previews](#25-body-previews-are-bounded-complete-tree-documents-and-final-output-remain-complete) · [26 Empty plans](#26-never-open-the-output-picker-for-an-empty-plan) · [27 Smart snippets](#27-smart-snippet-finds-first-then-chooses-a-block) · [29 `--unpack`](#29---unpack-writes-only-what-was-confirmed-all-checks-first) · [30 `--token-limit`](#30---token-limit-cuts-the-final-payload-at-a-byte-budget) |
-| Interactive | [10 Convenience layer](#10-interactive-is-a-convenience-layer) · [14 Quiet and progress](#14-quiet-means-minimal-ux-not-different-semantics) · [15 Reversible input](#15-interactive-recovery-state-must-be-reversible) · [19 Discovery once](#19-discovery-is-the-parents-job-once-per-authorized-target-generation) · [20 Sealed generations and caches](#20-args-describe-the-command-the-sealed-generation-owns-interactive-membership) · [23 Scope-local previews](#23-value-picker-previews-are-scope-local) · [24 Lazy per-row pickers](#24-per-row-stage-pickers-stay-lazy) · [28 Progress footer](#28-interactive-progress-is-a-derived-filter-outline) |
+| Interactive | [10 Convenience layer](#10-interactive-is-a-convenience-layer) · [14 Quiet and progress](#14-quiet-means-minimal-ux-not-different-semantics) · [15 Reversible input](#15-interactive-recovery-state-must-be-reversible) · [19 Discovery once](#19-discovery-is-the-parents-job-once-per-authorized-target-generation) · [20 Sealed generations and caches](#20-args-describe-the-command-the-sealed-generation-owns-interactive-membership) · [23 Scope-local previews](#23-value-picker-previews-are-scope-local) · [24 Lazy per-row pickers](#24-per-row-stage-pickers-stay-lazy) · [28 Progress footer](#28-interactive-progress-is-a-derived-filter-outline) · [33 Short flags](#33-short-flags-are-for-submenu-options-never-for-filters) |
 | Platform and structure | [9 Fast visible path](#9-safe-path-is-fast-path) · [13 Diagnostics and presentation](#13-diagnostics-must-be-actionable-presentation-never-changes-meaning) · [17 Bundled tools](#17-bundled-tooling-is-part-of-the-product) · [18 fzf command transport](#18-picker-previews-stay-posix-free) · [21 Pipeline linearity](#21-pipeline-linearity) · [22 Resolved command parity](#22-resolved-command-parity) |
 
 Other sections: [Layout](#layout), [Execution flow](#execution-flow), [Output tags](#output-tags), [Path / picker rules](#path--picker-rules), [Git / rg performance](#git--rg-performance-rules), [Output pipeline](#output-pipeline-rules), [Clipboard by platform](#clipboard-by-platform), [Known remaining costs](#known-remaining-costs), [Profiling](#profiling), [Notes for future passes](#notes-for-future-passes).
@@ -147,6 +147,15 @@ How a normal run moves from argv to output. The rules below refer to these steps
    - `AbsPath` is materialized only when a file survives to real work such as `--contains`, preview sizing, snippets/diffs or final emission
 
 8. **Apply scope stages in order** (left to right within each scope):
+   - **Stages run on the scope's file list**: what the targets brought in after ignore rules and binary classification.
+     - File inclusion comes first and is the only part that adds files: `--no-ignore` adds ignored files below the targets, `--with-binaries` keeps binary files (rule 31).
+     - Every later stage keeps or removes entries and MUST NOT add any; a path not in the list does not exist for it.
+     - Stages borrow entry metadata (20.2); content filters read the contents of listed files.
+     - Checks on stage values (is this value an exact path or name?) MUST use the list, never the disk. Naming an exact path as a target stays the way past ignore rules (rule 4). Known violation: the filter menu's `--only`/`--exclude` value check still stats the disk (`startupFileSetQueryMatchesExistingPath`, from v0.4.0); the fix is planned for v0.7.18.
+   - **The stage that empties a scope owns the message.** When a stage removes the last entries of a scope, the scope stops there.
+     - The message names that stage and its values, and gives the command that lists what the stage searched in: the scope up to that stage with `-ot` / `--only-tree`, or with `--paths` when headless (output forms dropped, so the command runs; 13.1).
+     - Later stages do not run and MUST NOT be blamed, and no list of guessed causes is printed.
+     - `--depth` keeps its own error, Git selectors their own message, and `--then` refinement scopes their notice (6.2).
    - **Multiple targets form one scope.** Resolve their files, union and deduplicate them, then apply the scope's stages once to the combined set, like the multiple search roots of `find`, `grep` and ripgrep.
      - `--recent N` keeps N across the union, `--size` orders the union once, and ordinary predicates apply uniformly.
      - `--depth N` measures from each resolved target independently before combining survivors.
@@ -200,7 +209,8 @@ How a normal run moves from argv to output. The rules below refer to these steps
 
 10. **Emit output** to stdout or the clipboard sink, only when the invocation's emission policy permits it.
     - Wrappers and attributes are listed in [Output tags](#output-tags).
-    - `--raw` (`-r`): bare file bodies with no wrappers; several files concatenate like `cat a b`; with `--lines`, line-number prefixes are stripped, because numbered but unwrapped text is unsafe across files.
+    - `--raw` (`-r`): bare file bodies with no wrappers; several files concatenate like `cat a b`; with `--lines`, line-number prefixes are stripped, because numbered but unwrapped text is unsafe across files. A path list is already plain, so `--raw` leaves `--paths` as it is; with `--then`, the names run straight into the raw contents. Snippets and diffs stay incompatible with `--raw` (for `--metadata`, see step 9).
+    - Diff modes (`--*-diff`) cover files that exist, like every other output: a deleted file cannot pass the stages (`--contains`, `--lines`, `--recent N`…), so it is not shown, and `git status --short` tells a chat what was deleted. A move Git detects shows as one rename patch with only the changed lines.
     - Unresolvable targets: warn on stderr (even with `-q`), emit what resolved, exit 1.
 
 ### Output tags
@@ -214,7 +224,7 @@ How a normal run moves from argv to output. The rules below refer to these steps
 | `--snippet` | `<file path="..." lines="L-L" out-of="N">`; `out-of` is the file's line count |
 | Ranged `--lines` | the same `lines` and `out-of` attributes |
 | Bare `--lines` | `numbered="true"`; the body carries generated line numbers |
-| `--*-diff` | `<file path="..." type="diff">` |
+| `--*-diff` | `<file path="..." type="diff">` (`--changed-diff`), `type="staged-diff"`, `type="unstaged-diff"`; the reply guide explains all three as one patch row |
 | Untracked diff fallback | `type="untracked"` (6.3) |
 | Binary | `type="binary"` description (rule 16) |
 | Cut by `--token-limit` | `partial="true"` (rule 30) |
@@ -406,7 +416,18 @@ A diagnostic MUST tell the user what to do next, not only what went wrong. Color
 
 - Failed rg enumeration MUST keep bounded stderr explanations, including permission causes and a count of omitted diagnostics, not only exit status 2.
 - An empty filtered Git selection MUST NOT claim the repository is clean.
-- `--snippet` with no match says "No lines matched --snippet ..." and how to escape the pattern, without unrelated ignore-rule tips.
+- An empty result names its cause (step 8): the stage that emptied the scope, or why the targets brought no files.
+  - Content filters that emptied a scope name their pattern ("No file contains 'X'.", "Every file contains 'X', so --not-contains left none.", "No lines matched --snippet 'X'.") with how to escape it, without unrelated ignore-rule tips.
+  - `--only` / `--exclude` / `--size` name their values ("--only '*.zzz' matched no file.", "--exclude '*.py' removed every file."). A missed `--only` path with `/` explains that such paths start from the folder catclip runs in and, when files deeper down end with that path, lists up to three of them with the `*/` form that selects them. The message lists and MUST NOT choose: the user judges whether a listed file is what they meant. The lookup is one suffix pass over the stage's own list.
+  - Targets that bring no files name the cause when catclip can tell cheaply: "'X' has no files.", "Everything in 'X' is ignored." (with `-ni`, `--all-ignore-rules` and `--hiss`), or "'X' has only binary files." (only with classification evidence, rule 31). Otherwise one general text, "No files found in 'X'.", with the ignore and binary tips. These checks run only on an empty result, and each stops at the first file it finds.
+  - A missing path whose folder exists lists that folder's entries, ignored ones last and tagged `(ignored)`, from one rg listing of that folder on this error path only.
+- A suggested command that uses an option with a short form SHOULD be shown in both forms, one above the other, under "(both do the same)" (`catclip . -ot` / `catclip . --only-tree`), so readers learn where the short form comes from. Hint lines that only explain an option name both inline: "add -ni (--no-ignore)".
+- In a `--headless` run, a suggestion to look at files shows `--paths` instead of `-ot` / `--only-tree`: an agent reads a plain list, not a tree. Suggestions do not repeat `--headless`; an agent adds it to its commands anyway.
+- A target pattern whose folder does not exist (`app/products/[id]/page.tsx`) says so in plain words ("The folder 'app/products' doesn't exist.") and shows every file in the nearest folder that exists. It does not suggest the folder name alone (a loose search): two agents read "doesn't exist" next to `catclip app/products` as a contradiction, and the file list alone led them to the right file.
+- An unknown flag lists every similar flag (one: "Did you mean --contains?"), grouped by its `--help` section, using fzf's matching and a typo distance, then the pointer to `catclip --help`. When no flag is spelled like it (a flag guessed by meaning, such as `--grep` or `--function`), it lists every flag in the `--help` tables, then `catclip --help` for examples and `catclip --help-all` for the full manual, so a reader without the manual still finds `--contains` or `--snippet`. The lookup reads the rendered `--help` text and runs only on that error.
+- A pattern ripgrep refuses ("'Main(' is not a valid regular expression.") says which characters to escape, and exits 2.
+- A typed content pattern that is exactly a catclip flag name (`--contains --headless`, `--snippet -ni`) MUST be refused with exit 2, before any picker or other error, naming the escaped form that searches the same text (`--contains '\-\-headless'`: `\-` is a literal hyphen) and how to use the flag (give a pattern first). The check runs on the typed command only, never inside picker sessions or fzf preview commands. Pickers write a typed query of that kind in the escaped form, so the Resolved command replays (rule 22).
+  - Why: a forgotten pattern (`--snippet --headless`) silently turned the next flag into the pattern, so the run was not headless and copied to the clipboard. rg and git grep refuse a bare flag-like pattern too and take it after `-e`; catclip's content filters already work like `-e`, so escaping is the way to search for such text.
 
 **13.2 Broad selection keeps accessible files**
 
@@ -724,11 +745,16 @@ Every "Resolved command:" MUST describe the same targets, stages, ordering and o
 **Why:** users and agents copy this command to rerun a selection without the pickers.
 
 - On a stable filesystem, pasting it into a new non-interactive run MUST produce the same selection.
+- **After a picker, always.** Whenever a picker opened, the Resolved command MUST print (to stderr), also with `-q`: it is the result of an interactive choice, not decoration.
+  - Only a picker that actually opened counts. A step decided without one (a single fuzzy match used directly, an exact path, a match count of zero) MUST NOT count.
+  - The same test decides whether Esc returns to that step and whether the session ends in the output picker. The output picker also follows a disambiguation picker, because the user picked from a guess and should see the files.
 - The target picker, value pickers, the output picker and argv normalizations (pattern inference collapsing repeated literals into wildcards, redundant-literal removal) all build this canonical argv. They MUST NOT change its meaning through hidden picker-frame state, randomness or in-process side effects.
 - A normalization that rewrites argv MUST be truly equivalent under the same filesystem observation. Losing or gaining a file is a bug, not a normalization.
 - Interactive execution also follows 20.1: after targets are confirmed, output consumes the sealed paths paired with the command instead of rerunning it. A later replay may see files added or removed since; compact argv cannot preserve historical membership, and persistent membership checkpoints are not promised.
 - Shell rendering is part of the contract: POSIX shells on macOS, Linux and WSL, PowerShell on Windows, with literal handling of spaces, `$`, backticks, backslashes, glob characters and apostrophes. Internal fzf preview commands follow rule 18 instead.
 - Paths shown to users use `~` on POSIX and `$HOME` on Windows (`platform.DisplayPath`), because PowerShell does not expand `~` for external programs. CI checks that help text stays paste-runnable on each platform.
+
+**History:** v0.7.17: `catclip . --only crt` used its single match directly but still counted as a picker, so the session ended in the output picker and Esc or Ctrl+C reopened it in a loop. Since then only a picker that opened counts (`startupFileSetFuzzyMatches`, `ChooseRootTargetMatches` reporting whether fzf ran).
 
 ### 23. Value-picker previews are scope-local
 
@@ -962,6 +988,16 @@ ripgrep already has the model that needs neither: `rg PATTERN src node_modules` 
 - v0.6.10: `--include '*'` became `--no-ignore`.
 - v0.7.0: the flag, its stage, picker and authorization model were removed. Normal visible runs were unchanged; the same ignored 15k-file subtree went from 422.2 ms to 374.9 ms with one fewer `rg --files` call, an exact ignored subtree with nested rules kept took 172.3 ms, and the binary shrank by about 220 KB (1.9%).
 
+### 33. Short flags are for submenu options, never for filters
+
+Filters (`--only`, `--exclude`, `--contains`, `--snippet`, `--recent`, …) MUST NOT get a short flag. Short flags are for the other options, which the filter menu reaches only through a submenu (file inclusion, extras), or not at all (`-h`, `-V`).
+
+**Why:** a command must read clearly without a manual, and the filter menu is how filters are typed quickly (`catclip --`, type `sn` for `--snippet`). Options in a submenu (file inclusion, extras) would otherwise take a trip into it.
+
+- In a short flag, `no` is always `n`, `with` is always `w`, and `only` is always `o`.
+
+**Examples:** `-ni` = `--no-ignore`, `-wb` = `--with-binaries`, `-ot` = `--only-tree`.
+
 ## Path / picker rules
 
 ### Targets
@@ -969,16 +1005,19 @@ ripgrep already has the model that needs neither: `rg PATTERN src node_modules` 
 - In an interactive TTY, bare `catclip` opens the target picker with `[select all files]` first; non-interactive runs default to `.`.
 - Exact existing targets such as `.`, `src` or `dir/file` run directly instead of opening fzf (rule 5).
 - Slashless shorthand such as `common`, `btn` or `node` reaches fuzzy lookup only after existing paths and exact basenames miss. Headless ambiguity is an error, not a picker.
+- **Full paths.** catclip reads only what is under the folder it runs in. A full path that points inside it (a file dragged into the terminal, an agent writing full paths) is that relative path, in every `--then` scope and output mode, `--headless` included. A full path outside it MUST be refused ("is outside this folder") with the `cd` that works.
+  - Why: bundle labels stay relative, so `--unpack` and chats can use them; Git selectors and ignore rules belong to that folder; and a chat that tells the user which commands to run cannot ask for files elsewhere (`~/.ssh`).
 - **Dotfiles.** Existing dotfiles are exact targets too. A missing slashless `.something` that triggers bare-extension validation MAY add bounded, name-based ignored-path suggestions. This error-only lookup reads no candidate contents, is not a special case for `.env`, and never runs for successful root paths or directory selections. Multi-dot filenames that pass that check use ordinary target resolution and ignored-ancestor guidance.
   - A missing `.something` counts as a bare extension only when its tail is at most six alphanumeric characters; a file on disk always wins. Why: `os.Stat` alone gave different answers in different checkouts, so the same test passed locally and failed on CI.
 - **Option-shaped names.** A root filename that looks like a public option needs an explicit path prefix such as `./--paths`; picker-generated commands MUST NOT emit a bare option-shaped target. The current picker replay defect is tracked in `docs/versions/v0.6.8/reports/ACTIVE_BUG_option_shaped_root_target_replay.md`. Flag-shaped filter operands MUST NOT be mistaken for global sink flags, and an option-shaped regex operand (such as a literal `--no-ignore` pattern) MUST NOT change discovery policy.
 
 ### Target globs
 
-- **One metacharacter boundary.** No `*`, `?` or `[` means exact or fuzzy file-and-directory navigation; any of them means deterministic file-glob selection.
+- **One metacharacter boundary.** No `*`, `?` or `[` means exact or fuzzy file-and-directory navigation; any of them means deterministic file-glob selection, unless the path exists as written (below).
 - **Wrapper stars are not fuzzy punctuation.** `catclip "*util*"` MUST reach the glob resolver unchanged; `catclip util` is the fuzzy form.
 - **No picker.** Glob targets MUST NOT open fzf, on zero, one or many matches, and interactive and headless runs MUST select the same file set.
-- **Quoting.** Shell quoting preserves one argv value but does not override the target grammar: a literal filename containing `*`, `?` or `[` is still a target glob.
+- **An existing path wins first**, as in git: a target with `*`, `?` or `[` that exists exactly as written is that path, so framework routes such as Next.js `app/product/[handle]/page.tsx` work. Only a target that does not exist is a glob. This costs one `Lstat`, only for targets with those characters.
+- **Quoting.** Shell quoting preserves one argv value but does not override the target grammar: a filename containing `*`, `?` or `[` that does not exist as written is a target glob.
 - **Case.** Glob matching is case-sensitive. A literal target spelled with different case is accepted only when `os.SameFile` confirms it names the same file.
 - **Slashless globs are recursive filename queries** over the visible cwd tree: `catclip "*.tsx"` matches direct and nested TSX basenames. This follows the rg/gitignore convention, not shell expansion, so examples stay quoted.
 - **Path-shaped globs keep structural depth.** `catclip "src/*.tsx"` matches only direct TSX children of `src/`, because target `*` does not cross `/`.
@@ -992,7 +1031,10 @@ ripgrep already has the model that needs neither: `rg PATTERN src node_modules` 
 - **`**` is rejected in CLI filter values.** It adds no expressive power in this matcher and falsely suggests ripgrep globstar. Exact paths read by `--only -`/`--exclude -` are identities and exempt. The single-star compatibility SHOULD stay unless a future version deliberately redesigns the matcher (see `docs/versions/v0.6.8/reports/RESOLVED_PLAN_reject_cli_double_star.md`).
 - **The rejection stops at the argv grammar.** `.gitignore`, `.hiss` and internal ripgrep queries keep real globstar, where `*` stays within a path component and `**` crosses components. The CLI rule MUST NOT apply to ignore files, PCRE2 content patterns or internal discovery globs.
 - **Trailing slash in filters is literal-only.** `--only "handler/"` and `--exclude "handler/"` select a directory subtree, but any glob metacharacter changes the matcher class first: `--only "*/"` is a file-path glob ending in `/` and matches nothing. Help and diagnostics MUST NOT recommend glob-shaped trailing-slash spellings.
-- **Dead glob values warn.** An all-dead `--only` stage owns the resulting empty state instead of printing speculative generic causes.
+- **Dead glob values warn.** An all-dead `--only` stage owns the resulting empty state instead of printing speculative generic causes (step 8).
+- **An existing path wins first** here too: a value with pattern characters that names a path in the stage's list exactly (a file, or a folder holding listed files) is that path, not a pattern. Real patterns are unchanged: `app/[p]age.tsx` names no path, so it stays a pattern. Only values with pattern characters pay one extra pass over the list.
+  - Why: Next.js and SvelteKit name folders and files `[id]`, `[slug]` or `[...all]`; read as a pattern, `app/[id].tsx` selected `app/d.tsx` and `app/[page]/page.tsx` nothing.
+- **Typed words in the filter menu.** A typed `--only`/`--exclude` value that is neither an existing path nor a pattern is first counted against the value picker's rows: no match keeps the word as typed and the run explains (step 8); one match is used directly, without a picker; several open the value picker (rule 5). An empty picker MUST NOT open. Headless runs keep the word as typed.
 
 ### Trailing slash in targets
 
@@ -1036,6 +1078,7 @@ ripgrep already has the model that needs neither: `rg PATTERN src node_modules` 
   - After an exact miss, the same complete, mixed file-and-directory rows the target picker uses go through one fzf filter pass, and fzf's complete ranked result is used. A matching directory and matching files below it stay separate candidates, as in the picker.
   - One result auto-resolves; several return a ranked ambiguity error listing candidates so the caller can refine the command.
   - File-only and directory-only errors are kept when every result has one kind; `[file]`/`[dir]` labels are used when mixed. A fuzzy branch MUST NOT accept its lone match before both kinds are considered.
+  - Without targets, `--headless` MUST refuse a run ("requires explicit targets"), but tool commands work without one: `--help`, `--help-all`, `--version`, `--check-update`, `--all-ignore-rules`, and `--hiss`, which prints the `.hiss` path to stdout (and how to see every rule to stderr) instead of opening an editor. `--hiss-reset` overwrites only with `--yes`, as a user-edited file changes only after an explicit choice (rule 29's reply format). `--theme` is a picker, so `--headless` refuses it.
   - `-q` is independent: it skips the tree and confirmation (rule 14) but does not stop pickers from opening; only `--headless` does.
   - The resolved fall-through defect is in `docs/versions/v0.6.8/reports/RESOLVED_BUG_headless_fuzzy_dir_shadowing.md`.
 
@@ -1076,6 +1119,7 @@ ripgrep already has the model that needs neither: `rg PATTERN src node_modules` 
 - **Corruption risks.** Multiple sink writers, shared or reused mutable buffers, out-of-order commit, silent skip/retry logic, or reading files modified mid-run.
 - **Read workers.** The default SHOULD stay 2. Tracked-linux benchmarks showed large wins at 2, 4 and 8 workers; 2 delivered the major jump, while 4 and 8 added much smaller gains. 2 still overlaps reads and is less likely to thrash spinning disks, so it is the safer cross-machine default.
 - **Mode tags.** Ordinary full-file plans skip combined mode-tag aggregation; metadata, paths, focused output and untracked provenance keep the full merger.
+- **Closed stdout.** When the reader of catclip's own stdout closes early (`catclip --version | head -1`), catclip exits 1 without an error message. A broken pipe to a clipboard tool is a failed copy and MUST still be reported.
 
 ### Clipboard by platform
 

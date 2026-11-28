@@ -1384,6 +1384,7 @@ func deriveScopeViewFromParent(parent scopeViewMemoEntry, requested command.Reso
 	}
 	view.Discovered.Entries = nil
 	view.Discovered.Diagnostics = append([]discovery.Diagnostic(nil), parent.view.Discovered.Diagnostics...)
+	stepDiagnostics := len(view.Discovered.Diagnostics)
 	if err == nil && len(fileIDs) == 0 && (stage.Kind == command.StageContains || stage.Kind == command.StageSnippet || stage.Kind == command.StageNotContains) {
 		// Inspect retained IDs directly. Stop at the first text/unknown file;
 		// a failed broad query needs no new inventory-sized diagnostic slice.
@@ -1407,8 +1408,24 @@ func deriveScopeViewFromParent(parent scopeViewMemoEntry, requested command.Reso
 	if isRetainedGitStage(stage.Kind) && !parent.view.GitContext.Enabled {
 		view.Discovered.Diagnostics = append(view.Discovered.Diagnostics, discovery.GitSelectionUnavailableDiagnostic(last))
 	} else {
+		inputRelPath := func(i int) string {
+			parent.inventory.mu.RLock()
+			defer parent.inventory.mu.RUnlock()
+			return parent.inventory.entries[parent.fileIDs[i]].RelPath
+		}
 		view.Discovered.Diagnostics = append(view.Discovered.Diagnostics,
-			discovery.PathOnlyStageDiagnostics(stage, last, platform.ActivePalette(), len(fileIDs) == 0)...)
+			discovery.PathOnlyStageDiagnostics(stage, last, platform.ActivePalette(), len(fileIDs) == 0, len(parent.fileIDs), inputRelPath)...)
+	}
+	if err == nil && len(fileIDs) == 0 {
+		// Same message as a normal run: name the filter that removed the
+		// last files (v0.7.17). The derived stage is the scope's last one.
+		view.Discovered.Diagnostics = discovery.AppendEmptiedByStage(view.Discovered.Diagnostics, stepDiagnostics,
+			requestedScope, len(requestedScope.Stages)-1, len(parent.fileIDs), last, requested.Config.Headless, platform.ActivePalette(),
+			func(i int) string {
+				parent.inventory.mu.RLock()
+				defer parent.inventory.mu.RUnlock()
+				return parent.inventory.entries[parent.fileIDs[i]].RelPath
+			})
 	}
 	view.Discovered.Notices = append([]string(nil), parent.view.Discovered.Notices...)
 	view.Duration += time.Since(started)

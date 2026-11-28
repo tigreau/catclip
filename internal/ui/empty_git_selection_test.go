@@ -107,7 +107,7 @@ esac
 					t.Fatal(err)
 				}
 				var diagnostics strings.Builder
-				if err := discovery.WriteNoFilesMatchedMessage(command.ResolvedFromParsed(cfg).Scopes, &diagnostics, platform.Palette{}, result.PreparedOutput.Discovery.HadSelectionCancel); err != nil {
+				if err := discovery.WriteNoFilesMatchedMessage(command.ResolvedFromParsed(cfg).Scopes, "", &diagnostics, platform.Palette{}, result.PreparedOutput.Discovery.HadSelectionCancel); err != nil {
 					t.Fatal(err)
 				}
 				if !strings.Contains(diagnostics.String(), "Git selection requested: --changed.") {

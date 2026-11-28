@@ -271,8 +271,8 @@ func TestRunDoesNotProbeForFilterZeroMatch(t *testing.T) {
 	if strings.Contains(out, "hidden by ignore rules. Found in") {
 		t.Errorf("filter zero-match should NOT trigger multi-hit ancestor message, got:\n%s", out)
 	}
-	if !strings.Contains(out, "No text files found matching your criteria.") {
-		t.Errorf("filter zero-match should produce the generic message, got:\n%s", out)
+	if !strings.Contains(out, "--only 'target.md' matched no file or folder.") {
+		t.Errorf("filter zero-match should name the filter, got:\n%s", out)
 	}
 }
 

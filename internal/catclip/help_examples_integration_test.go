@@ -35,6 +35,11 @@ func TestHelpExamplesExecuteAgainstDeclaredProject(t *testing.T) {
 		if example.Kind == cli.HelpExampleInteractive || example.Command == "catclip --hiss" || example.Command == "catclip --help" {
 			continue
 		}
+		// --unpack and --unpack-reply-format read the clipboard and write
+		// project files or the saved copy; their own tests cover them.
+		if args, ok, _ := example.CatclipArgs(); ok && (cli.IsUnpackRequest(args) || cli.IsUnpackReplyFormatRequest(args)) {
+			continue
+		}
 		t.Run(example.ID, func(t *testing.T) {
 			args, hasCatclip, err := example.CatclipArgs()
 			if err != nil {

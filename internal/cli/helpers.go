@@ -25,6 +25,10 @@ const SnippetContextMax = 200
 // process boundary classify it structurally without importing this type.
 type UsageError struct {
 	Message string
+	// UnknownOption is set for "Unknown flag" errors. The parser only
+	// names the option; similar options are suggested on the way out
+	// (internal/catclip/unknown_option_hint.go), never during parsing.
+	UnknownOption string
 }
 
 func (e UsageError) Error() string {

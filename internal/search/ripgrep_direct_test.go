@@ -1,11 +1,13 @@
 package search
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -142,7 +144,7 @@ func TestRunRipgrepDirectBadPattern(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := RunRipgrepDirect(dir, ".", "(", "")
-	if err != ErrRipgrepBadPattern {
+	if !errors.Is(err, ErrRipgrepBadPattern) {
 		t.Fatalf("RunRipgrepDirect with bad pattern: got %v, want ErrRipgrepBadPattern", err)
 	}
 }
@@ -155,7 +157,7 @@ func TestRunRipgrepDirectMatchLinesBadPattern(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := RunRipgrepDirectMatchLines(dir, ".", "(", "")
-	if err != ErrRipgrepBadPattern {
+	if !errors.Is(err, ErrRipgrepBadPattern) {
 		t.Fatalf("RunRipgrepDirectMatchLines with bad pattern: got %v, want ErrRipgrepBadPattern", err)
 	}
 }
@@ -326,7 +328,7 @@ func TestRunRipgrepDirectInvertBadPattern(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := RunRipgrepDirect(dir, ".", "(", "", DirectInvert())
-	if err != ErrRipgrepBadPattern {
+	if !errors.Is(err, ErrRipgrepBadPattern) {
 		t.Fatalf("RunRipgrepDirect(invert) with bad pattern: got %v, want ErrRipgrepBadPattern", err)
 	}
 }
@@ -337,7 +339,7 @@ func TestRunRipgrepMatchesInvertBadPattern(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := RunRipgrepMatches("(", []string{filepath.Join(dir, "f.go")}, true)
-	if err != ErrRipgrepBadPattern {
+	if !errors.Is(err, ErrRipgrepBadPattern) {
 		t.Fatalf("RunRipgrepMatches(invert) with bad pattern: got %v, want ErrRipgrepBadPattern", err)
 	}
 }
@@ -436,5 +438,24 @@ func TestRunRipgrepDirectToleratesUnreadableFiles(t *testing.T) {
 	}
 	if _, ok := lines["locked.go"]; ok {
 		t.Fatalf("unreadable locked.go must be absent from match-lines, got %v", lines)
+	}
+}
+
+// An invalid pattern names itself in plain words, stays recognisable for the
+// pickers, and exits 2 (v0.7.17).
+func TestBadPatternErrorNamesThePattern(t *testing.T) {
+	err := badPatternError("Main(")
+	if !errors.Is(err, ErrRipgrepBadPattern) {
+		t.Fatal("pickers must still recognise it")
+	}
+	msg := err.Error()
+	for _, want := range []string{"'Main(' is not a valid regular expression", `'print\('`, `'C:\\Users'`} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("missing %q in %q", want, msg)
+		}
+	}
+	var coded interface{ CatclipExitCode() int }
+	if !errors.As(err, &coded) || coded.CatclipExitCode() != 2 {
+		t.Fatal("an invalid pattern is a typing mistake: exit code 2")
 	}
 }

@@ -21,13 +21,15 @@ func TestShouldWriteResolvedStartupCommandHonorsPickerSelectedHeadless(t *testin
 		t.Fatal("test setup expected --headless to imply quiet")
 	}
 
-	if !shouldWriteResolvedStartupCommand(ui.StartupPickerResult{UsedFzf: true, ForceResolvedCommand: true}, cfg.Quiet) {
+	if !shouldWriteResolvedStartupCommand(ui.StartupPickerResult{UsedFzf: true, ForceResolvedCommand: true}) {
 		t.Fatal("expected picker-selected --headless to still print the resolved command")
 	}
-	if shouldWriteResolvedStartupCommand(ui.StartupPickerResult{UsedFzf: true}, cfg.Quiet) {
-		t.Fatal("expected typed quiet/headless command without force to stay quiet")
+	// A picker was used: the Resolved command is printed even with -q
+	// (v0.7.17, user 2026-11-27: "-q is quiet, resolved command is not quiet").
+	if !shouldWriteResolvedStartupCommand(ui.StartupPickerResult{UsedFzf: true}) {
+		t.Fatal("expected a picker choice to print the resolved command even when quiet")
 	}
-	if shouldWriteResolvedStartupCommand(ui.StartupPickerResult{ForceResolvedCommand: true}, cfg.Quiet) {
+	if shouldWriteResolvedStartupCommand(ui.StartupPickerResult{ForceResolvedCommand: true}) {
 		t.Fatal("expected no resolved command when fzf was not used")
 	}
 }

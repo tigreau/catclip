@@ -57,7 +57,7 @@ func TestParseArgsNoRejectsContradictoryEmissionFlagsInEitherOrder(t *testing.T)
 
 func TestParseArgsNoDoesNotClaimShortN(t *testing.T) {
 	_, err := ParseArgs([]string{"src", "-n"})
-	if err == nil || !strings.Contains(err.Error(), "Unknown option '-n'") {
+	if err == nil || !strings.Contains(err.Error(), "Unknown flag '-n'") {
 		t.Fatalf("ParseArgs(-n) error = %v, want unknown-option error", err)
 	}
 }
@@ -71,7 +71,7 @@ func TestParseArgsMetadataReplacesPublicPreview(t *testing.T) {
 		t.Fatalf("metadata config = %#v", cfg)
 	}
 	_, err = ParseArgs([]string{"src", "--preview"})
-	if err == nil || !strings.Contains(err.Error(), "Unknown option '--preview'") {
+	if err == nil || !strings.Contains(err.Error(), "Unknown flag '--preview'") {
 		t.Fatalf("removed --preview error = %v", err)
 	}
 }

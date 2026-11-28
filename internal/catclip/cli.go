@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,7 +66,7 @@ func runWithReportFromParsedCommand(cfg command.Parsed, stdout, stderr io.Writer
 	case command.ActionCheckUpdate:
 		return runCheckUpdate(checkUpdateConfigFromParsedCommand(cfg), stdout)
 	case command.ActionEditHiss:
-		return runEditHiss(hissConfigFromParsedCommand(cfg), stderr)
+		return runEditHiss(hissConfigFromParsedCommand(cfg), stdout, stderr)
 	case command.ActionResetHiss:
 		return runResetHiss(hissConfigFromParsedCommand(cfg), stderr)
 	case command.ActionListIgnoreRules:
@@ -541,7 +542,15 @@ func exitWithError(err error, stderr io.Writer, args []string) {
 	if err == nil {
 		return
 	}
-	if msg := strings.TrimSpace(err.Error()); msg != "" {
+	// The reader of catclip's own output stopped early (Windows, e.g. Git
+	// Bash `catclip --version | head -1`; see platform.IsBrokenPipe): not a
+	// catclip failure, so exit 1 without a message, as macOS and Linux do.
+	// Only stdout: a broken pipe to a clipboard tool is a failed copy and
+	// must still be reported.
+	if isStdoutBrokenPipe(err) {
+		os.Exit(1)
+	}
+	if msg := strings.TrimSpace(unknownOptionMessage(err)); msg != "" {
 		fmt.Fprintln(stderr, styleErrorMessage(msg, args, platform.ActivePaletteForWriter(stderr)))
 	}
 	os.Exit(exitCodeForError(err))
@@ -568,20 +577,35 @@ func exitCodeForError(err error) int {
 }
 
 type hissConfig struct {
-	Quiet bool
-	Yes   bool
+	Quiet    bool
+	Yes      bool
+	Headless bool
 }
 
 func hissConfigFromParsedCommand(cfg command.Parsed) hissConfig {
 	return hissConfig{
-		Quiet: cfg.Quiet,
-		Yes:   cfg.EmissionPolicy == command.EmissionAlways,
+		Quiet:    cfg.Quiet,
+		Yes:      cfg.EmissionPolicy == command.EmissionAlways,
+		Headless: cfg.Headless,
 	}
 }
 
-func runEditHiss(cfg hissConfig, stderr io.Writer) error {
+func runEditHiss(cfg hissConfig, stdout, stderr io.Writer) error {
 	path, err := discovery.EnsureGlobalHiss()
 	if err != nil {
+		return err
+	}
+	if cfg.Headless {
+		// No editor without a terminal (v0.7.17, user 2026-11-27): the path
+		// goes to stdout, as is, so a script can read or edit the file; what
+		// it is and where to see every rule go to stderr.
+		if _, err := fmt.Fprintln(stdout, path); err != nil {
+			return err
+		}
+		_, err := fmt.Fprint(stderr, "catclip's own ignore rules: one file for every project, applied on top of each project's .gitignore.\n"+
+			"  --headless prints its path instead of opening an editor; edit the file directly.\n"+
+			"  To see every ignore rule in effect here (.gitignore and .hiss):\n"+
+			"    catclip --all-ignore-rules --headless\n")
 		return err
 	}
 
@@ -607,6 +631,18 @@ func runResetHiss(cfg hissConfig, stderr io.Writer) error {
 		return err
 	}
 
+	shown := platform.DisplayPath(path)
+	if cfg.Headless && !cfg.Yes {
+		// Nothing may be asked under --headless, and a file the user edits
+		// changes only after an explicit choice (as the reply-format guide:
+		// RULES.md rule 29), so a script must confirm with --yes (v0.7.17,
+		// user 2026-11-27).
+		return newUsageError("Error: --hiss-reset overwrites catclip's own ignore rules with the defaults, and --headless can't ask first.\n"+
+			"  Rules you added to %s would be lost.\n"+
+			"  To confirm:\n"+
+			"    catclip --hiss-reset --headless --yes", shown)
+	}
+
 	shouldReset := cfg.Yes
 	if !shouldReset {
 		if !cfg.Quiet {
@@ -628,7 +664,10 @@ func runResetHiss(cfg hissConfig, stderr io.Writer) error {
 	if err := os.WriteFile(path, []byte(discovery.DefaultHissContents), 0o644); err != nil {
 		return err
 	}
-	if !cfg.Quiet {
+	if cfg.Headless {
+		// Name the file, so a script's log shows what changed.
+		fmt.Fprintf(stderr, "Restored the default rules in %s.\n", shown)
+	} else if !cfg.Quiet {
 		fmt.Fprintln(stderr, "Configuration restored.")
 	}
 	return nil
@@ -821,4 +860,12 @@ func residueReportExtension(rel string) string {
 		return "(no extension)"
 	}
 	return "." + base[lastDot+1:]
+}
+
+// isStdoutBrokenPipe reports a failed write to catclip's own stdout because
+// its reader has gone. Writes to other pipes (a clipboard tool) do not count.
+func isStdoutBrokenPipe(err error) bool {
+	var pathErr *fs.PathError
+	return errors.As(err, &pathErr) && pathErr.Op == "write" &&
+		pathErr.Path == os.Stdout.Name() && platform.IsBrokenPipe(pathErr.Err)
 }

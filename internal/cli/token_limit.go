@@ -23,7 +23,9 @@ func ConsumeTokenLimit(args []string, start int) (int64, int, error) {
 	}
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || n <= 0 || n > math.MaxInt64/4 {
-		return 0, start, newUsageError("Error: --token-limit expects a positive whole number no larger than %d.", int64(math.MaxInt64/4))
+		return 0, start, newUsageError("Error: --token-limit takes a positive whole number of tokens (got %s).\n"+
+			"  Example: catclip src --token-limit 50000\n"+
+			"  Or leave the number out for the default (%d).", singleQuoted(s), command.DefaultTokenLimit)
 	}
 	return n, start + 1, nil
 }

@@ -83,13 +83,20 @@ func loadUnpackReplyFormat(opts cli.ReplyFormatOptions, ask bool, stderr io.Writ
 	if !ask {
 		return keep()
 	}
+	// Most differences come from a catclip update, not an edit: say which
+	// answer fits then (user, 2026-11-24).
+	c := platform.ActivePaletteForWriter(stderr)
 	question := fmt.Sprintf("Your reply format is different from catclip's.\n"+
 		"You may have edited your copy, or catclip was updated with a newer version.\n"+
 		"  Your copy: %s\n\n"+
 		"  1. Use catclip's version (your copy is replaced)\n"+
 		"  2. Keep using your copy\n\n"+
-		"Choose 1 or 2:", platform.DisplayPath(path))
+		"%sIf you don't remember editing it, choose %s1%s%s.%s\n\n"+
+		"%sChoose 1 or 2:%s", platform.DisplayPath(path), c.OK, c.Bold, c.Reset, c.OK, c.Reset, c.Prompt, c.Reset)
 	choice, err := unpackPromptChoice(question, stderr)
+	// The question in the prompt color, like "Proceed? [y/N]:", and a blank
+	// line before what follows the answer (user, 2026-11-28).
+	fmt.Fprintln(stderr)
 	if err != nil {
 		return replyFormatSource{}, err
 	}

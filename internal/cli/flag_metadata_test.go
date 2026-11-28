@@ -157,7 +157,7 @@ func TestOptionalValueConsumersStopAtBoundaryFlags(t *testing.T) {
 	}{
 		{"recent then rejected-standalone diff", []string{"src", "--recent", "--diff"}, "--diff"},
 		{"size then rejected-standalone diff", []string{"src", "--size", "--diff"}, "--diff"},
-		{"recent then unknown flag", []string{"src", "--recent", "--foo"}, "Unknown option"},
+		{"recent then unknown flag", []string{"src", "--recent", "--foo"}, "Unknown flag"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

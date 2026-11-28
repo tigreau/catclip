@@ -480,7 +480,9 @@ func SelectTargetPreviewEntries(inventory []Entry, targets []string) []Entry {
 			}
 			continue
 		}
-		if hasGlobChars(target) {
+		// An exact path wins first, as in the resolver (isPatternTarget):
+		// app/[page] that exists is that folder, not a pattern.
+		if hasGlobChars(target) && !inventoryHasPath(inventory, target) {
 			for i, entry := range inventory {
 				matched, err := path.Match(target, path.Base(entry.RelPath))
 				if err != nil {
@@ -528,4 +530,17 @@ func SelectTargetPreviewEntries(inventory []Entry, targets []string) []Entry {
 		}
 	}
 	return selected
+}
+
+// inventoryHasPath reports whether the sorted inventory holds rel exactly as
+// a file or as a folder of files.
+func inventoryHasPath(inventory []Entry, rel string) bool {
+	// Neighbours such as app/[page]-old.tsx sort between app/[page] and
+	// app/[page]/..., so check every entry that starts with rel.
+	for i := sort.Search(len(inventory), func(i int) bool { return inventory[i].RelPath >= rel }); i < len(inventory) && strings.HasPrefix(inventory[i].RelPath, rel); i++ {
+		if inventory[i].RelPath == rel || strings.HasPrefix(inventory[i].RelPath, rel+"/") {
+			return true
+		}
+	}
+	return false
 }

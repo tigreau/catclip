@@ -326,6 +326,14 @@ func WriteRawOutputPlanPayload(w io.Writer, plan Plan) error {
 	}
 	w = observed
 	for _, item := range plan.items {
+		if item.kind == SectionKindPaths {
+			// A path list is already plain (v0.7.17): --raw leaves it as is,
+			// and with --then the names run straight into the raw contents.
+			if _, err := io.WriteString(w, item.relPath+"\n"); err != nil {
+				return err
+			}
+			continue
+		}
 		if item.kind != SectionKindFiles || (item.mode != command.EntryModeFull && item.mode != command.EntryModeLines) {
 			// Defense-in-depth: ValidateRawPlan rejects these combinations
 			// upstream, so this is only reachable on validator drift. Surface
@@ -1002,7 +1010,22 @@ func trackedDiffEntryOutput(gitCtx git.Context, entry discovery.Entry) (string, 
 	if err != nil {
 		return "", "", err
 	}
+	// A moved file's patch for the new path alone looks like a new file.
+	// When git knows it was moved, show the rename and the changed lines.
+	if diffType != "unstaged-diff" && isNewFilePatch(diffOutput) {
+		if old, ok := git.RenameSource(gitCtx, repoPath, diffType == "staged-diff"); ok {
+			if renamed, err := git.RenameDiff(gitCtx, old, repoPath, diffType == "staged-diff"); err == nil && renamed != "" {
+				diffOutput = renamed
+			}
+		}
+	}
 	return diffOutput, diffType, nil
+}
+
+// isNewFilePatch reports whether a patch adds a file (git's header line).
+func isNewFilePatch(patch string) bool {
+	header, _, _ := strings.Cut(patch, "\n@@")
+	return strings.Contains(header, "\nnew file mode ")
 }
 
 func WithPayloadWriter(cfg EmitConfig, env RuntimeEnvironment, stdout io.Writer, colors platform.Palette, fn func(io.Writer) error) (EmitStats, error) {

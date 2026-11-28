@@ -185,6 +185,24 @@ func Main() {
 	}
 	finishToolsBench("err", "false")
 
+	// Full paths inside this folder become relative; outside ones are refused
+	// with the cd that works, for every output mode (--headless included).
+	if cwd, err := os.Getwd(); err == nil {
+		relativized, err := relativizeAbsoluteTargets(args, cwd)
+		if err != nil {
+			exitWithError(err, os.Stderr, args)
+			return
+		}
+		args = relativized
+	}
+
+	// A content pattern that is a flag name (`--snippet --headless`, pattern
+	// forgotten) stops here, before any picker or other error.
+	if err := flagShapedPatternError(args); err != nil {
+		exitWithError(err, os.Stderr, args)
+		return
+	}
+
 	finishNormalizeBench := platform.InternalBenchSpan("main.phase", "kind", commandKind, "phase", "normalize_positional_globs")
 	normResult, err := normalizePositionalGlobArgs(args)
 	finishNormalizeBench("err", platform.InternalBenchError(err))
@@ -222,14 +240,7 @@ func Main() {
 	cfg, err := cli.ParseArgs(args)
 	finishParseBench("err", platform.InternalBenchError(err))
 	if err != nil {
-		quiet := false
-		for i := 0; i < len(args); i++ {
-			if args[i] == "--quiet" || args[i] == "-q" {
-				quiet = true
-			}
-			i += cli.FixedValueCount(args[i])
-		}
-		if shouldWriteResolvedStartupCommand(startupResult, quiet) {
+		if shouldWriteResolvedStartupCommand(startupResult) {
 			if writeErr := writeResolvedStartupCommand(os.Stderr, args); writeErr != nil {
 				err = writeErr
 			}
@@ -238,7 +249,7 @@ func Main() {
 		return
 	}
 
-	writeCommand := resolvedCommandOnce(os.Stderr, args, shouldWriteResolvedStartupCommand(startupResult, cfg.Quiet))
+	writeCommand := resolvedCommandOnce(os.Stderr, args, shouldWriteResolvedStartupCommand(startupResult))
 
 	finishRunBench := platform.InternalBenchSpan("main.phase", "kind", commandKind, "phase", "run")
 	if err := runWithReportFromParsedCommand(cfg, os.Stdout, os.Stderr, startupResult.InitialGit, writeCommand, startupResult.PreparedOutput); err != nil {
@@ -323,14 +334,13 @@ func internalBenchCommandKind(args []string) string {
 	return "run"
 }
 
-func shouldWriteResolvedStartupCommand(result ui.StartupPickerResult, quiet bool) bool {
-	if !result.UsedFzf {
-		return false
-	}
-	if !quiet {
-		return true
-	}
-	return result.ForceResolvedCommand
+// shouldWriteResolvedStartupCommand: whenever a picker was used, the
+// Resolved command is printed (RULES.md rule 22). It is not decoration: it is
+// the only way to repeat an interactive choice, so -q does not hide it
+// (user, 2026-11-27: "-q is quiet, resolved command is not quiet"). It goes
+// to stderr, away from the payload.
+func shouldWriteResolvedStartupCommand(result ui.StartupPickerResult) bool {
+	return result.UsedFzf
 }
 
 func writeResolvedStartupCommand(stderr io.Writer, args []string) error {

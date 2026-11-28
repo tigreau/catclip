@@ -31,7 +31,7 @@ func TestScopeReportDiagnosticsAndResolvedOrder(t *testing.T) {
 				t.Fatalf("%s / %s", &out, &diag)
 			}
 		} else {
-			if strings.Contains(diag.String(), "No file or directory") || !strings.Contains(out.String(), "'missing (scope 2)' found.") {
+			if strings.Contains(diag.String(), "No file or directory") || !strings.Contains(out.String(), "'missing (scope 2)', and no similar name (fuzzy search).") {
 				t.Fatalf("%s / %s", &out, &diag)
 			}
 		}

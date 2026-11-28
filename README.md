@@ -251,7 +251,7 @@ catclip --unpack                # reads the reply from your clipboard
 
 The chat answers as a catclip bundle (`<file path="...">` blocks). `--unpack` doesn't read ordinary chat text. You see every change before anything is written, and nothing is written if any part of the reply has a problem.
 
-A teammate sent you a bundle? Copy it and run `catclip --unpack`, or give the file. Ask teammates to send whole files: a chat sends your parts back with your labels, but a teammate's parts are labeled for their copy, not yours.
+A teammate sent you a bundle? Copy it and run `catclip --unpack`, or give the file. A chat changes the parts of files you sent it, so they fit your files. A teammate's parts come from their copy, which may differ, so ask teammates for whole files.
 
 ```bash
 catclip --unpack bundle.txt

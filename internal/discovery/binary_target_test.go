@@ -53,7 +53,7 @@ func TestExactBinaryTargetDiagnosticsDoNotRediscover(t *testing.T) {
 					t.Fatalf("existing target misreported: %+v", d)
 				}
 			}
-			if strings.Contains(message, "--with-binaries") != tc.binary || strings.Contains(message, "ignored") {
+			if strings.Contains(message, "has only binary files.") != tc.binary || strings.Contains(message, "ignored") {
 				t.Fatalf("wrong diagnostic: %s", message)
 			}
 			if tc.binary && !diagnosticsExplainTargetRequest(got.Diagnostics) {

@@ -197,7 +197,7 @@ func TestUnpackReplyFormatFileAsksWhichToUse(t *testing.T) {
 			t.Fatalf("keep %d: %+v %v %v", i, src, err, questions)
 		}
 	}
-	for _, want := range []string{"Your reply format is different from catclip's.", "You may have edited your copy, or catclip was updated with a newer version.", "1. Use catclip's version (your copy is replaced)", "2. Keep using your copy", "Choose 1 or 2:"} {
+	for _, want := range []string{"Your reply format is different from catclip's.", "You may have edited your copy, or catclip was updated with a newer version.", "1. Use catclip's version (your copy is replaced)", "2. Keep using your copy", "If you don't remember editing it, choose ", "Choose 1 or 2:"} {
 		if !strings.Contains(questions[0], want) {
 			t.Errorf("question missing %q:\n%s", want, questions[0])
 		}

@@ -133,8 +133,12 @@ func resolveStartupContentArgsWithEscHint(currentArgs []string, flag string, esc
 		return nil, false, discovery.ErrSelectionCancelled
 	}
 
+	// The command gets the pattern in a form that replays (rule 22); the
+	// search, previews and memo lookups keep the typed query, which matches
+	// the same text.
+	pattern := startupContentPatternArg(result.Query)
 	finalArgs := append([]string(nil), currentArgs...)
-	finalArgs = append(finalArgs, flag, result.Query)
+	finalArgs = append(finalArgs, flag, pattern)
 	retainedContentReady := false
 	if flag == "--contains" || flag == "--not-contains" {
 		if memo, ok := exactContentMatchMemo(result.MatchMemo, result.Query); ok {
@@ -142,7 +146,7 @@ func resolveStartupContentArgsWithEscHint(currentArgs []string, flag string, esc
 			if flag == "--not-contains" {
 				kind = command.StageNotContains
 			}
-			scopeViewMemoAdoptContentStage(finalArgs, kind, result.Query, memo.AbsPaths)
+			scopeViewMemoAdoptContentStage(finalArgs, kind, pattern, memo.AbsPaths)
 			retainedContentReady = true
 		}
 	}
@@ -197,7 +201,7 @@ func resolveStartupContentArgsWithEscHint(currentArgs []string, flag string, esc
 			// Publish that state under the completed snippet argv and materialize
 			// it now so a later picker subset can derive its --only child without
 			// another content scan.
-			scopeViewMemoAdoptSnippetStage(finalArgs, result.Query, matched)
+			scopeViewMemoAdoptSnippetStage(finalArgs, pattern, matched)
 			if _, resolveErr := resolvedCurrentScopeViewForArgs(finalArgs); resolveErr != nil {
 				finishBench("err", platform.InternalBenchError(resolveErr), "used_fzf", "true")
 				return nil, false, resolveErr
@@ -934,6 +938,23 @@ func resolveStartupModifierStageValuesWithEscHint(currentArgs []string, flag, pr
 				)
 			}
 		}
+		// Never a picker with nothing to choose (RULES.md rule 26's
+		// principle; user, 2026-11-24), the same table as fuzzy targets:
+		// 0 matches keep the word as typed and the normal run explains the
+		// empty result; 1 match is used directly; only 2+ open the picker.
+		// Neither sets usedFzf: that flag makes the step one Esc returns to
+		// and ends the session with the output screen, so a step that chose
+		// nothing looped (Esc reran it, it chose again, the output screen
+		// reopened; user, 2026-11-27). Like a unique fuzzy target, a single
+		// match prints no "Resolved command".
+		if matches, counted := startupFileSetFuzzyMatches(value, rows); counted && len(matches) <= 1 {
+			if len(matches) == 0 {
+				resolvedValues = append(resolvedValues, value)
+				continue
+			}
+			resolvedValues = append(resolvedValues, matches[0])
+			continue
+		}
 		selected, err := chooseManyStartupFileSetRowsWithFzf(value, prompt, startupFileSetPickerHeaderWithEscHint(flag, escHint), ensurePreviewCommand(), rows)
 		if err != nil {
 			return finish(nil, false, err)
@@ -1010,4 +1031,39 @@ func startupStagePrompt(flag string) string {
 		return "exclude> "
 	}
 	return "only> "
+}
+
+// startupFileSetFuzzyMatches ranks the picker rows for a typed word the way
+// the picker itself would (fzf filter mode, the same lines and searched
+// field), without opening it. counted is false when fzf cannot run; the
+// caller then opens the picker as before. The "all" row is a shortcut, not a
+// match for the word, so it is left out.
+func startupFileSetFuzzyMatches(query string, rows []startupFileSetRow) (values []string, counted bool) {
+	bin, ok := discovery.FzfBinary()
+	if !ok {
+		return nil, false
+	}
+	candidates := make([]startupFileSetRow, 0, len(rows))
+	for _, row := range rows {
+		if row.Kind != startupFileSetRowAll && row.Value != "" {
+			candidates = append(candidates, row)
+		}
+	}
+	values, err := picker.FilterByNth(bin, query, formatStartupFileSetRows(candidates), "1")
+	if err != nil {
+		return nil, false
+	}
+	return values, true
+}
+
+// startupContentPatternArg is the --contains / --not-contains / --snippet
+// value a picker writes for a typed query. A query that is exactly a catclip
+// flag name (`--headless`) is written escaped (`\-\-headless`), which matches
+// the same text: a typed command with the bare form is refused, so the
+// Resolved command must not contain it (v0.7.17, user 2026-11-27).
+func startupContentPatternArg(query string) string {
+	if cli.IsCatclipFlagName(query) {
+		return cli.EscapeFlagNamePattern(query)
+	}
+	return query
 }

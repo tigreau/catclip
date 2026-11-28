@@ -120,7 +120,7 @@ func parseArgsWithMode(args []string, allowImplicitDotScope bool) (command.Parse
 			if s.NoIgnore && !allowImplicitDotScope {
 				return NoIgnoreMissingPositionalTargetError()
 			}
-			if cfg.Headless {
+			if cfg.Headless && !headlessToolAction(cfg.Action) {
 				return newUsageError("Error: --headless requires explicit targets.\n  Pass a path or another scope-defining flag.\n  Example: catclip . --headless")
 			}
 			if cfg.IsInternalKind() || cfg.Action != command.ActionRun || allowImplicitDotScope {
@@ -154,6 +154,14 @@ func parseArgsWithMode(args []string, allowImplicitDotScope bool) (command.Parse
 			cfg.Action = command.ActionVersion
 			return cfg, nil
 		case "--theme":
+			// It returns before reading the rest of argv, so look for
+			// --headless explicitly: the theme browser is a picker, and
+			// --headless forbids pickers (RULES.md, Menus and headless).
+			for _, arg := range args {
+				if arg == "--headless" {
+					return command.Parsed{}, newUsageError("Error: --theme opens the theme picker, which --headless doesn't allow.\n  Run catclip --theme in a terminal.")
+				}
+			}
 			cfg.Action = command.ActionTheme
 			return cfg, nil
 		case "--check-update":
@@ -446,7 +454,7 @@ func parseArgsWithMode(args []string, allowImplicitDotScope bool) (command.Parse
 				}
 			}
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				return command.Parsed{}, RegexModifierExtraValueError("--snippet", regex, args[i+1])
+				return command.Parsed{}, RegexModifierExtraValueError("--snippet", regex, ExtraRegexWords(args, i+1))
 			}
 			current.Stages = append(current.Stages, command.Stage{Kind: command.StageSnippet, Values: []string{regex}})
 			lastNoValueModifier = ""
@@ -534,7 +542,7 @@ func parseArgsWithMode(args []string, allowImplicitDotScope bool) (command.Parse
 			i++
 			current.Contains = args[i]
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				return command.Parsed{}, RegexModifierExtraValueError("--contains", current.Contains, args[i+1])
+				return command.Parsed{}, RegexModifierExtraValueError("--contains", current.Contains, ExtraRegexWords(args, i+1))
 			}
 			current.Stages = append(current.Stages, command.Stage{Kind: command.StageContains, Values: []string{args[i]}})
 			if looksLikeGlobConfusion(current.Contains) {
@@ -548,7 +556,7 @@ func parseArgsWithMode(args []string, allowImplicitDotScope bool) (command.Parse
 			}
 			i++
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				return command.Parsed{}, RegexModifierExtraValueError("--not-contains", args[i], args[i+1])
+				return command.Parsed{}, RegexModifierExtraValueError("--not-contains", args[i], ExtraRegexWords(args, i+1))
 			}
 			current.NotContains = append(current.NotContains, args[i])
 			current.Stages = append(current.Stages, command.Stage{Kind: command.StageNotContains, Values: []string{args[i]}})
@@ -612,7 +620,7 @@ func parseArgsWithMode(args []string, allowImplicitDotScope bool) (command.Parse
 	}
 
 	if len(executionScopes) == 0 {
-		if cfg.Headless {
+		if cfg.Headless && !headlessToolAction(cfg.Action) {
 			return command.Parsed{}, newUsageError("Error: --headless requires explicit targets.\n  Pass a path or another scope-defining flag.\n  Example: catclip . --headless")
 		}
 		if cfg.IsInternalKind() || cfg.Action != command.ActionRun || allowImplicitDotScope {
@@ -842,4 +850,14 @@ func HasGlobChars(pattern string) bool { return hasGlobChars(pattern) }
 // modifier-collection code uses it during arg pre-normalization.
 func ConsumeModifierValues(args []string, start int) ([]string, int) {
 	return consumeModifierValues(args, start)
+}
+
+// headlessToolAction reports the tool actions that run under --headless
+// without targets, like --help and --version (v0.7.17, user 2026-11-27): they
+// never prompt. --hiss prints the .hiss path under --headless instead of
+// opening an editor; --hiss-reset then overwrites only with --yes (checked
+// in runResetHiss, like the reply-format guide). --theme (a picker) is
+// refused while parsing.
+func headlessToolAction(action command.Action) bool {
+	return action == command.ActionListIgnoreRules || action == command.ActionCheckUpdate || action == command.ActionEditHiss || action == command.ActionResetHiss
 }

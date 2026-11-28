@@ -719,14 +719,14 @@ func resolveStartupInitialTargets(resolver *discovery.Resolver, args []string, a
 		return nil, true, nil
 	}
 	if len(args) == 0 {
-		selected, err := resolver.ChooseRootTargetMatches("", prompt, true, alreadySelected)
+		selected, opened, err := resolver.ChooseRootTargetMatches("", prompt, true, alreadySelected)
 		if err != nil {
 			return nil, true, err
 		}
 		if len(selected) == 0 {
 			return nil, true, discovery.ErrSelectionCancelled
 		}
-		return targetMatchArgs(selected, resolver.NoIgnore), true, nil
+		return targetMatchArgs(selected, resolver.NoIgnore), opened, nil
 	}
 	if len(args) == 1 && normalizeRelPath(args[0]) == "." {
 		return []string{"."}, false, nil
@@ -772,7 +772,7 @@ func resolveStartupInitialTargets(resolver *discovery.Resolver, args []string, a
 			continue
 		}
 
-		selected, err := resolver.ChooseRootTargetMatches(query, prompt, false, selectedPaths)
+		selected, opened, err := resolver.ChooseRootTargetMatches(query, prompt, false, selectedPaths)
 		if err != nil {
 			return nil, true, err
 		}
@@ -780,7 +780,9 @@ func resolveStartupInitialTargets(resolver *discovery.Resolver, args []string, a
 			return nil, true, discovery.ErrSelectionCancelled
 		}
 		resolved = append(resolved, targetMatchArgs(selected, resolver.NoIgnore)...)
-		usedPicker = true
+		// Only a picker that opened makes this step interactive; an exact
+		// name match chosen without one must not (v0.7.17).
+		usedPicker = usedPicker || opened
 	}
 	return resolved, usedPicker, nil
 }
@@ -1490,7 +1492,11 @@ func startupNoFilesMatchedError(scopes []command.ExecutionScope, diagnostics ...
 			if b.Len() > 0 {
 				b.WriteByte('\n')
 			}
-			b.WriteString(diagnostic.Message)
+			message := diagnostic.Message
+			if len(scopes) <= 1 && diagnostic.GroupedMessage != "" {
+				message = diagnostic.GroupedMessage // no "(scope 1)" with one scope
+			}
+			b.WriteString(message)
 			if diagnostic.IsScopeUnsatisfiable {
 				code = 2
 			}
@@ -1499,7 +1505,8 @@ func startupNoFilesMatchedError(scopes []command.ExecutionScope, diagnostics ...
 	if b.Len() > 0 {
 		return newExitError(code, strings.TrimRight(b.String(), "\n"))
 	}
-	if err := discovery.WriteNoFilesMatchedMessage(scopes, &b, platform.ActivePalette(), false); err != nil {
+	workingDir, _ := os.Getwd() // the filter menu runs in the current folder
+	if err := discovery.WriteNoFilesMatchedMessage(scopes, workingDir, &b, platform.ActivePalette(), false); err != nil {
 		return err
 	}
 	return newExitError(1, strings.TrimRight(b.String(), "\n"))

@@ -373,3 +373,36 @@ func IsKnownScopeModifierToken(arg string) bool {
 	_, ok := ScopeStageKindForFlag(arg)
 	return ok
 }
+
+// IsCatclipFlagName reports whether value is exactly one of catclip's own
+// flag names (--headless, --help, -ni, ...). A typed content pattern spelled
+// like that is refused (FlagNamePatternError): a forgotten pattern
+// (`--snippet --headless`) would silently turn the next flag into the
+// pattern. "--" and the internal flags do not count. (v0.7.17, user
+// 2026-11-27; plan: docs/versions/v0.7.17/reports/RESOLVED_PLAN_flag_shaped_values.md)
+func IsCatclipFlagName(value string) bool {
+	if value == "--" || strings.HasPrefix(value, "--internal-") {
+		return false
+	}
+	switch value {
+	case "--headless", "--unpack", "--unpack-reply-format":
+		return true
+	}
+	_, ok := modifierBoundaryTokens[value]
+	return ok
+}
+
+// EscapeFlagNamePattern spells a flag-named pattern so it cannot be read as
+// the flag: every "-" becomes "\-", a literal hyphen in the regular
+// expression, so it matches exactly the same text (smart case unchanged).
+// Pickers write this form, so their Resolved command replays (rule 22).
+func EscapeFlagNamePattern(value string) string {
+	return strings.ReplaceAll(value, "-", `\-`)
+}
+
+// FlagNamePatternError refuses a typed content pattern that is a flag name,
+// with the escaped form that searches for the text and how to use the flag.
+func FlagNamePatternError(flag, value string) error {
+	return newUsageError("Error: %s's pattern '%s' is also a catclip flag.\n  To search for that text:  %s %s\n  To use the flag, give a pattern first:  %s PATTERN %s",
+		flag, value, flag, shellEnforceSingleQuote(EscapeFlagNamePattern(value)), flag, value)
+}

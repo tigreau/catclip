@@ -338,7 +338,7 @@ func StartupPreflightCommandSpec(args []string) (command.Spec, error) {
 			// always an unquoted regex with spaces the shell split; give a quote
 			// hint instead of the generic positional-after-modifier error.
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				return command.Spec{}, RegexModifierExtraValueError(arg, regex, args[i+1])
+				return command.Spec{}, RegexModifierExtraValueError(arg, regex, ExtraRegexWords(args, i+1))
 			}
 			current.Stages = append(current.Stages, command.Stage{Kind: kind, Values: []string{regex}})
 			continue
@@ -353,7 +353,7 @@ func StartupPreflightCommandSpec(args []string) (command.Spec, error) {
 			i++
 			regex := args[i]
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				return command.Spec{}, RegexModifierExtraValueError(arg, regex, args[i+1])
+				return command.Spec{}, RegexModifierExtraValueError(arg, regex, ExtraRegexWords(args, i+1))
 			}
 			current.NotContains = append(current.NotContains, regex)
 			current.Stages = append(current.Stages, command.Stage{Kind: command.StageNotContains, Values: []string{regex}})

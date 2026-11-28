@@ -32,6 +32,64 @@ function Fail {
     throw $Message
 }
 
+# Write-InstallFailure prints a failed install the way the rest of the
+# installer prints: "Error:" in red, the text in the normal color with its
+# blank lines kept, commands (lines indented by two or more spaces) in cyan.
+# PowerShell's own report for an uncaught throw shows everything in red,
+# drops the blank lines and repeats the text with CategoryInfo and
+# FullyQualifiedErrorId (user, 2026-11-28).
+function Write-InstallFailure {
+    param([string]$Message)
+
+    $lines = ($Message -replace "`r`n", "`n").TrimEnd() -split "`n"
+    $plain = Test-Path Env:NO_COLOR
+    Write-Host ''
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        if ($i -eq 0) {
+            if ($plain) {
+                Write-Host "Error: $line"
+            } else {
+                Write-Host 'Error:' -ForegroundColor Red -NoNewline
+                Write-Host " $line"
+            }
+        } elseif (-not $plain -and $line -match '^\s{2,}\S') {
+            Write-Host $line -ForegroundColor Cyan
+        } else {
+            Write-Host $line
+        }
+    }
+    Write-Host ''
+}
+
+# Test-OwnPowerShellProcess reports whether this PowerShell was started just
+# to run the installer (powershell -c "irm ... | iex" from cmd or CI,
+# -EncodedCommand, -File). `exit` then only ends that process, and cmd and CI
+# must see exit code 1: a failure that merely sets LASTEXITCODE reaches cmd as
+# 0 (tested 2026-11-28). -NoExit means the window stays the user's, so it does
+# not count.
+function Test-OwnPowerShellProcess {
+    $hostArgs = @([Environment]::GetCommandLineArgs() | Select-Object -Skip 1)
+    if ($hostArgs | Where-Object { $_ -match '^[-/]noexit$' }) {
+        return $false
+    }
+    return [bool]($hostArgs | Where-Object { $_ -match '^[-/](c|command|ec|encodedcommand|f|file)$' })
+}
+
+# Stop-FailedInstall ends a failed install with exit code 1 without closing
+# the user's window. Run as a file, or in a PowerShell started just for it,
+# `exit 1` is safe. Typed as `irm ... | iex` into an open window, `exit` would
+# close that window, so it sets LASTEXITCODE and returns instead (as Scoop's
+# installer does under iex).
+function Stop-FailedInstall {
+    param([string]$ScriptPath)
+
+    if ($ScriptPath -or (Test-OwnPowerShellProcess)) {
+        exit 1
+    }
+    $Global:LASTEXITCODE = 1
+}
+
 function Note {
     param([string]$Message)
     Write-Host "Note: $Message"
@@ -475,6 +533,15 @@ function Install-File {
 
             if ($isExecutable) {
                 $leaf = Split-Path -Leaf $Destination
+                # A source install reruns this checkout's installer; `irm |
+                # iex` would replace the build with the published release.
+                # -ExecutionPolicy Bypass, as in the README: Windows
+                # PowerShell disables scripts by default, so `& install.ps1`
+                # is refused (user, 2026-11-28).
+                $rerunCommand = 'irm https://raw.githubusercontent.com/tigreau/catclip/main/install.ps1 | iex'
+                if ($script:sourceDir -and $script:scriptPath) {
+                    $rerunCommand = "powershell -NoProfile -ExecutionPolicy Bypass -File '$($script:scriptPath)'"
+                }
                 Fail @"
 could not replace '$Destination' after waiting for Windows to release it.
 
@@ -486,7 +553,7 @@ picker or command, then check for leftover processes:
 If a catclip process is stuck, stop it and run the installer again:
 
   Get-Process catclip -ErrorAction SilentlyContinue | Stop-Process -Force
-  irm https://raw.githubusercontent.com/tigreau/catclip/main/install.ps1 | iex
+  $rerunCommand
 
 If no related process is running, security software may still be scanning the
 file. Wait a few seconds and retry.
@@ -529,6 +596,9 @@ $scriptPath = ''
 if ($MyInvocation.MyCommand.PSObject.Properties.Name -contains 'Path') {
     $scriptPath = [string]$MyInvocation.MyCommand.Path
 }
+# Every failure below ends in the catch at the end of the script, which
+# prints it readably and stops without closing the user's window.
+try {
 $sourceDir = Find-LocalSourceDir $scriptPath
 $releaseDir = $null
 if (-not $sourceDir) {
@@ -666,4 +736,8 @@ try {
     Write-GettingStarted
 } finally {
     Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+} catch {
+    Write-InstallFailure ([string]$_.Exception.Message)
+    Stop-FailedInstall $scriptPath
 }

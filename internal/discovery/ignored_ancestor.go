@@ -43,9 +43,9 @@ func targetNotFoundDiagnostic(r *Resolver, target string, scopeIndex int, colors
 		if len(candidates) > 0 {
 			return ignoredAncestorMessage(target, si, candidates, colors)
 		}
-		message := targetNotFoundWarning(target, si, colors)
-		if !r.WithBinaries {
-			message += fmt.Sprintf("\n  %sFor binary files, name the complete relative path or add -wb (--with-binaries).%s", colors.Dim, colors.Reset)
+		message := targetNotFoundWarning(target, si, colors, r.notFoundContext())
+		if !r.WithBinaries && !targetNotFoundHasSkippedHint(target) {
+			message += fmt.Sprintf("\n  %sBinary files are skipped: name the complete path, or add -wb (--with-binaries).%s", colors.Dim, colors.Reset)
 		}
 		return message
 	})
@@ -177,11 +177,9 @@ func ignoredAncestorMessage(target string, scopeIndex int, candidates []ignoredA
 				colors.Dim, c.Path, colors.Reset,
 				colors.Dim, c.Blocker, colors.Reset, c.Source)
 		}
-		fmt.Fprintf(&b, "\n  %sName the complete path above:%s\n    %scatclip %s%s\n\n  %sOr look up the same target with ignore rules disabled:%s\n    %scatclip %s --no-ignore%s\n",
+		fmt.Fprintf(&b, "\n  %sName the complete path above:%s\n    %scatclip %s%s\n",
 			colors.Dim, colors.Reset,
-			colors.OK, SingleQuoted(c.Path), colors.Reset,
-			colors.Dim, colors.Reset,
-			colors.OK, queryArg, colors.Reset)
+			colors.OK, SingleQuoted(c.Path), colors.Reset)
 	} else {
 		fmt.Fprintf(&b, "\n%s%sError:%s%s %s is hidden by ignore rules. Found in%s:%s\n\n",
 			colors.Bold, colors.Err, colors.Reset, colors.Err,
@@ -199,13 +197,22 @@ func ignoredAncestorMessage(target string, scopeIndex int, candidates []ignoredA
 		if truncated > 0 {
 			fmt.Fprintf(&b, "  %s…and %d more%s\n", colors.Dim, truncated, colors.Reset)
 		}
-		fmt.Fprintf(&b, "\n  %sName one of the complete paths above:%s\n    %scatclip %s%s\n\n  %sOr look up the same target with ignore rules disabled:%s\n    %scatclip %s --no-ignore%s\n",
+		fmt.Fprintf(&b, "\n  %sName one of the complete paths above:%s\n    %scatclip %s%s\n",
 			colors.Dim, colors.Reset,
-			colors.OK, SingleQuoted(candidates[0].Path), colors.Reset,
-			colors.Dim, colors.Reset,
-			colors.OK, queryArg, colors.Reset)
+			colors.OK, SingleQuoted(candidates[0].Path), colors.Reset)
 	}
-	fmt.Fprintf(&b, "\n  %sSee every active rule:%s   %scatclip --all-ignore-rules%s",
-		colors.Dim, colors.Reset, colors.OK, colors.Reset)
+	b.WriteString(noIgnoreAndRulesHint(queryArg, colors))
 	return b.String()
+}
+
+// noIgnoreAndRulesHint is the shared ending of the ignored-target messages:
+// the -ni / --no-ignore command in both forms (rule 13.1) and where the rules
+// live, in the same layout as the other empty-result messages (v0.7.17).
+func noIgnoreAndRulesHint(queryArg string, colors platform.Palette) string {
+	return fmt.Sprintf("\n  %sOr look up the same target with ignore rules disabled (both do the same):%s\n    %scatclip %s -ni%s\n    %scatclip %s --no-ignore%s\n"+
+		"\n  %sTo see every ignore rule (.gitignore and .hiss):%s\n    %scatclip --all-ignore-rules%s\n"+
+		"  %sTo edit catclip's own rules:%s\n    %scatclip --hiss%s",
+		colors.Dim, colors.Reset, colors.OK, queryArg, colors.Reset, colors.OK, queryArg, colors.Reset,
+		colors.Dim, colors.Reset, colors.OK, colors.Reset,
+		colors.Dim, colors.Reset, colors.OK, colors.Reset)
 }

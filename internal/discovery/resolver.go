@@ -173,7 +173,7 @@ func EvaluateScope(cfg command.Invocation, gitCtx git.Context, scopeIndex int, s
 			normalized = "."
 		}
 		exactPath := false
-		if !hasGlobChars(target) {
+		if !resolver.isPatternTarget(target) {
 			exactPath, err = resolver.TargetPathExists(normalized)
 			if err != nil {
 				return result, err
@@ -206,7 +206,7 @@ func EvaluateScope(cfg command.Invocation, gitCtx git.Context, scopeIndex int, s
 		// resolveVisibleFilesByBasename's skipped-set, populating a notice but
 		// preventing the warning (and therefore the inline probe). See
 		// docs/versions/v0.5.7/reports/ACTIVE_PLAN_surface_ignored_ancestor.md.
-		if !exactPath && len(discovered) == 0 && len(targetDiagnostics) == 0 && !hasGlobChars(target) {
+		if !exactPath && len(discovered) == 0 && len(targetDiagnostics) == 0 && !resolver.isPatternTarget(target) {
 			resolver.ignoredDiagnosticPending = !resolver.NoIgnore
 			if resolver.ignoredDiagnosticPending {
 				result.Diagnostics = append(result.Diagnostics, Diagnostic{})
@@ -599,7 +599,7 @@ func (r *Resolver) resolveAndDiscoverTarget(scopeIndex int, target string, stder
 		return nil, nil, nil, false, err
 	}
 
-	if hasGlobChars(target) {
+	if r.isPatternTarget(target) {
 		return r.resolveGlobTarget(scopeIndex, target, colors)
 	}
 
@@ -965,7 +965,7 @@ func (r *Resolver) exactTargetEmptyDiagnostic(target string, count int, err erro
 	if err != nil || count != 0 || !r.lastClassificationExcludedBinary {
 		return nil
 	}
-	message := fmt.Sprintf("%sNo eligible files found for exact target %s.%s\n%s", colors.Warn, SingleQuoted(target), colors.Reset, binaryTargetInclusionHint(target, r.NoIgnore, colors))
+	message := fmt.Sprintf("%sWarning:%s %s has only binary files.\n\n%s", colors.Warn, colors.Reset, SingleQuoted(target), binaryTargetInclusionHint(target, r.NoIgnore, colors))
 	return &Diagnostic{Message: message, ExplainsEmptyResult: true}
 }
 
@@ -1611,4 +1611,21 @@ func CollectWantedBasenames(targets []string) map[string]struct{} {
 		wanted[base] = struct{}{}
 	}
 	return wanted
+}
+
+// isPatternTarget reports whether a target is a pattern. As in git, an exact
+// path wins first (v0.7.17, user 2026-11-27): a target with pattern
+// characters that exists exactly as written (app/[page]/page.tsx in a
+// Next.js project) is that path; only a target that does not exist is
+// matched as a pattern. One Lstat, only for targets with *, ? or [.
+func (r *Resolver) isPatternTarget(target string) bool {
+	if !hasGlobChars(target) {
+		return false
+	}
+	normalized := normalizeRelPath(target)
+	if normalized == "" || normalized == "." {
+		return true
+	}
+	_, err := os.Lstat(filepath.Join(r.Cfg.WorkingDir, filepath.FromSlash(normalized)))
+	return err != nil
 }

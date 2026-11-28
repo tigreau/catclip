@@ -1119,3 +1119,15 @@ func BenchmarkInferDynamicFileSetPatterns(b *testing.B) {
 		}
 	})
 }
+
+// [ and ] are allowed in Windows filenames (Next.js app/[page]/), so a
+// selected bracket file is never reinterpreted as a pattern, on any OS.
+func TestNormalizeSymbolicInteractiveFileSetValuesKeepsBracketFilesLiteral(t *testing.T) {
+	project := setupTestProject(t, map[string]string{"app/[page]/page.tsx": "x\n"})
+	t.Chdir(project)
+	if _, ok, err := normalizeSymbolicInteractiveFileSetValues([]string{"app/[page]/page.tsx"}); err != nil {
+		t.Fatal(err)
+	} else if ok {
+		t.Fatal("a selected bracket file was reinterpreted as a symbolic pattern")
+	}
+}

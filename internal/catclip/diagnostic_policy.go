@@ -68,3 +68,20 @@ func writeDiscoveryDiagnostics(diags []discovery.Diagnostic, stderr io.Writer, p
 	}
 	return nil
 }
+
+// withoutSingleScopeSuffix drops "(scope 1)" from warnings when the command
+// has one scope: the number only tells --then scopes apart (v0.7.17). Each
+// diagnostic already carries that text as GroupedMessage.
+func withoutSingleScopeSuffix(diags []discovery.Diagnostic, scopeCount int) []discovery.Diagnostic {
+	if scopeCount > 1 {
+		return diags
+	}
+	out := make([]discovery.Diagnostic, len(diags))
+	for i, diag := range diags {
+		if diag.GroupedMessage != "" {
+			diag.Message = diag.GroupedMessage
+		}
+		out[i] = diag
+	}
+	return out
+}

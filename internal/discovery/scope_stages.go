@@ -128,7 +128,7 @@ func ApplyPathOnlyStageIDs(scope command.ExecutionScope, stage command.Stage, in
 		}
 		matchers := make([]StageValueMatcher, 0, len(stage.Values))
 		for _, pattern := range stage.Values {
-			matcher, err := ClassifyStageValue(pattern)
+			matcher, err := classifyStageValueAmong(pattern, len(ids), func(i int) string { return inventory[ids[i]].RelPath })
 			if err != nil {
 				return nil, true, newUsageError("Error: invalid pattern %q.", pattern)
 			}
@@ -185,8 +185,8 @@ func ApplyPathOnlyStageIDs(scope command.ExecutionScope, stage command.Stage, in
 // of replaying the whole scope evaluator. Keeping this beside the canonical
 // stage runner prevents the optimized and canonical paths from teaching
 // different recovery commands.
-func PathOnlyStageDiagnostics(stage command.Stage, scopeIndex int, colors platform.Palette, resultEmpty bool) []Diagnostic {
-	deadValues := deadTrailingSlashGlobStageValues(stage)
+func PathOnlyStageDiagnostics(stage command.Stage, scopeIndex int, colors platform.Palette, resultEmpty bool, inputCount int, inputRelPath func(int) string) []Diagnostic {
+	deadValues := deadTrailingSlashGlobStageValues(stage, inputCount, inputRelPath)
 	if scopeIndex < 0 || len(deadValues) == 0 {
 		return nil
 	}
@@ -209,7 +209,7 @@ func applyScopeStagesWithDiagnostics(resolver *Resolver, gitCtx git.Context, s c
 		return entries, nil, nil
 	}
 	var diagnostics []Diagnostic
-	for _, stage := range s.Stages {
+	for stageIndex, stage := range s.Stages {
 		applier, ok := stageApplierTable[stage.Kind]
 		if !ok {
 			// Unknown kind = no-op. Preserves the original switch's
@@ -218,6 +218,7 @@ func applyScopeStagesWithDiagnostics(resolver *Resolver, gitCtx git.Context, s c
 			continue
 		}
 		ctx := stageContext{Resolver: resolver, GitCtx: gitCtx, Scope: s, Stage: stage}
+		input := entries
 		next, err := applier(ctx, entries)
 		if err != nil {
 			return nil, nil, err
@@ -225,30 +226,52 @@ func applyScopeStagesWithDiagnostics(resolver *Resolver, gitCtx git.Context, s c
 		if len(refinements) > 0 && refinements[0] != nil && IsRefinementStage(s, stage) {
 			refinements[0].Record(entries, next)
 		}
+		before := len(diagnostics)
 		if len(next) == 0 {
 			if diagnostic := BinaryOnlyContentDiagnostic(stage, slices.Values(entries), scopeIndex, colors); diagnostic != nil {
 				diagnostics = append(diagnostics, *diagnostic)
 			}
 		}
 		entries = next
-		diagnostics = append(diagnostics, PathOnlyStageDiagnostics(stage, scopeIndex, colors, len(entries) == 0)...)
+		diagnostics = append(diagnostics, PathOnlyStageDiagnostics(stage, scopeIndex, colors, len(entries) == 0,
+			len(input), func(i int) string { return input[i].RelPath })...)
 		if len(entries) == 0 {
+			// This filter removed the last files: name it (v0.7.17), unless
+			// a message from this step already explains the empty result.
+			// Refinement stages (snippet and diff scopes merged with --then)
+			// have their own notices ("Scope 2 produced no output"); an empty
+			// refinement is not an error there.
+			refinementTracked := len(refinements) > 0 && refinements[0] != nil && IsRefinementStage(s, stage)
+			if len(input) > 0 && scopeIndex >= 0 && !refinementTracked && !explainsEmptyResult(diagnostics[before:]) {
+				headless := resolver != nil && resolver.Cfg.Headless
+				if diag := emptiedByStageDiagnostic(s, stageIndex, scopeIndex, headless, colors, stageInput{len(input), func(i int) string { return input[i].RelPath }}); diag != nil {
+					diagnostics = append(diagnostics, *diag)
+				}
+			}
 			return entries, diagnostics, nil
 		}
 	}
 	return entries, diagnostics, nil
 }
 
-func deadTrailingSlashGlobStageValues(stage command.Stage) []string {
+// deadTrailingSlashGlobStageValues lists pattern values ending in "/", which
+// can never match a file path. A value that names an existing folder among
+// the stage's input (app/product/[handle]/) is that folder, not a pattern
+// (classifyStageValueAmong), so it is not dead.
+func deadTrailingSlashGlobStageValues(stage command.Stage, inputCount int, inputRelPath func(int) string) []string {
 	if stage.ExactValues || (stage.Kind != command.StageOnly && stage.Kind != command.StageExclude) {
 		return nil
 	}
 	var dead []string
 	for _, value := range stage.Values {
 		normalized := strings.ReplaceAll(value, "\\", "/")
-		if hasGlobChars(normalized) && strings.HasSuffix(normalized, "/") {
-			dead = append(dead, value)
+		if !hasGlobChars(normalized) || !strings.HasSuffix(normalized, "/") {
+			continue
 		}
+		if matcher, err := classifyStageValueAmong(value, inputCount, inputRelPath); err == nil && matcher.kind != stageValueMatchGlob {
+			continue
+		}
+		dead = append(dead, value)
 	}
 	return dead
 }
@@ -398,7 +421,7 @@ func applyNoIgnoreStage(resolver *Resolver, s command.ExecutionScope, entries []
 		}
 
 		var included []Entry
-		if hasGlobChars(target) {
+		if resolver.isPatternTarget(target) {
 			var err error
 			included, _, _, _, err = resolver.resolveGlobTarget(-1, target, platform.Palette{})
 			if err != nil {
@@ -447,7 +470,7 @@ func filterEntriesByStagePatterns(entries []Entry, patterns []string, keepMatche
 
 	matchers := make([]StageValueMatcher, 0, len(patterns))
 	for _, pattern := range patterns {
-		matcher, err := ClassifyStageValue(pattern)
+		matcher, err := classifyStageValueAmong(pattern, len(entries), func(i int) string { return entries[i].RelPath })
 		if err != nil {
 			return nil, newUsageError("Error: invalid pattern %q.", pattern)
 		}
@@ -490,15 +513,43 @@ func ClassifyStageValue(value string) (StageValueMatcher, error) {
 		}, nil
 	}
 
+	return classifyLiteralStageValue(value), nil
+}
+
+// classifyLiteralStageValue reads a value as a name or path, ignoring any
+// pattern characters in it.
+func classifyLiteralStageValue(value string) StageValueMatcher {
 	normalized, dirOnly := normalizeStageValue(value)
 	switch {
 	case dirOnly:
-		return StageValueMatcher{kind: stageValueMatchSubtree, value: normalized, dirOnly: true}, nil
+		return StageValueMatcher{kind: stageValueMatchSubtree, value: normalized, dirOnly: true}
 	case strings.Contains(normalized, "/"):
-		return StageValueMatcher{kind: stageValueMatchAnchored, value: normalized}, nil
+		return StageValueMatcher{kind: stageValueMatchAnchored, value: normalized}
 	default:
-		return StageValueMatcher{kind: stageValueMatchBare, value: normalized}, nil
+		return StageValueMatcher{kind: stageValueMatchBare, value: normalized}
 	}
+}
+
+// classifyStageValueAmong is ClassifyStageValue with "an exact path wins
+// first", as in git (v0.7.17, user 2026-11-27): a value with pattern
+// characters that names a path in the scope exactly (a file, or a folder of
+// one) is that path, not a pattern. Next.js and SvelteKit name folders and
+// files [id], [slug] or [...all]; read as a pattern, `app/[id].tsx` selected
+// app/d.tsx and `app/[page]/page.tsx` nothing. Real patterns are unchanged:
+// `app/[p]age.tsx` names no path, so it stays a pattern. Only values with
+// pattern characters pay the one extra pass over the scope.
+func classifyStageValueAmong(value string, count int, relPath func(int) string) (StageValueMatcher, error) {
+	if hasGlobChars(value) {
+		literal := classifyLiteralStageValue(value)
+		if literal.value != "" {
+			for i := 0; i < count; i++ {
+				if MatchesStageValue(relPath(i), literal) {
+					return literal, nil
+				}
+			}
+		}
+	}
+	return ClassifyStageValue(value)
 }
 
 func isLiteralSuffixGlob(pattern string) bool {

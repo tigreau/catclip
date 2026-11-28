@@ -136,6 +136,7 @@ const UnpackReplyFormatDefault = "" +
 	"| `<file path=\"src/lib/api.ts\" lines=\"40-60\" out-of=\"210\">` | Lines 40-60, out of a file that had 210 lines when I copied it. |\n" +
 	"| `<file path=\"src/lib/api.ts\" numbered=\"true\">` | The complete file with line numbers added for reading (not part of the code). |\n" +
 	"| `<file path=\"src/lib/api.ts\" type=\"diff\">` | A Git patch: only what changed, with a few lines around it. Never edit from it: ask me for the whole file first (for a long file, lines that cover the whole patch and the code around it, e.g. `catclip PATH --lines A B`), then reply in the normal format. |\n" +
+	"| `<file path=\"src/new.ts\" type=\"untracked\">` | A new file that Git doesn't track yet, shown complete. Change it as a whole file (case A): no `lines=` or `out-of=`. |\n" +
 	"| `type=\"binary\"`, `partial=\"true\"` | A binary file's description, or a file cut short by a size limit. Never send these back. |\n" +
 	"\n" +
 	"A plain list of paths, one per line, is my project's file list. A table with\n" +

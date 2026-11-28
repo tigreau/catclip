@@ -165,11 +165,28 @@ func shortHelpText(version, hissDisplayPath string, colors platform.Palette, usa
 	fmt.Fprintf(&b, "  %s\n", example(`catclip src -p > snapshot.txt`))
 	fmt.Fprintf(&b, "    Save the output to a file instead of copying it to the clipboard.\n")
 
+	fmt.Fprintf(&b, "\n%s\n", bold("Unpack (let a chat change your code):"))
+	b.WriteString("  Paste into the chat: the reply format once, then the file list and the code to change.\n\n")
+	writeAlignedHelpRows(&b, "  ", example, []helpRow{
+		{Left: "catclip --unpack-reply-format", Right: "Copy the format the chat's reply must use"},
+		{Left: "catclip . --metadata", Right: "Copy every file path, so it knows where things are"},
+		{Left: "catclip Button.tsx", Right: "Copy the code to change: it can only edit what it has seen"},
+	})
+	b.WriteString("\n  Then copy the chat's reply and run one of these from the project root:\n\n")
+	writeAlignedHelpRows(&b, "  ", example, []helpRow{
+		{Left: "catclip --unpack", Right: "Apply the copied reply: it reads the clipboard, no pasting needed"},
+		{Left: "catclip --unpack bundle.txt", Right: "Or apply a bundle file, e.g. from a teammate"},
+	})
+	b.WriteString("\n  You see every change before anything is written, and nothing is written if any\n")
+	b.WriteString("  part of the reply has a problem.\n")
+	b.WriteString("  A chat changes the parts of files you sent it, so they fit your files. A teammate's\n")
+	b.WriteString("  parts come from their copy, which may differ, so ask teammates for whole files.\n")
+
 	fmt.Fprintf(&b, "\n%s\n", bold("Options:"))
 	writeAlignedHelpRows(&b, "  ", cmd, []helpRow{
 		{Left: "-p, --print", Right: "Print to terminal instead of clipboard"},
 		{Left: "-r, --raw", Right: "Bare file body — no wrappers, no line numbers"},
-		{Left: "-q, --quiet", Right: "No prompts, decorations, or tree preview"},
+		{Left: "-q, --quiet", Right: "No yes/no prompts, decorations, or tree preview"},
 		{Left: "--headless", Right: "Script mode: stdout, quiet, no prompts (see --help-all)"},
 		{Left: "-tl, --token-limit [N]", Right: "Limit source to ~N tokens (default 100000; global)"},
 		{Left: "-y, --yes", Right: "Skip confirmation for large copies"},
@@ -755,27 +772,6 @@ func fullHelpText(version, hissDisplayPath string, colors platform.Palette, usag
 	fmt.Fprintf(&b, "  resolved targets, warns on stderr (even with %s), and exits 1.\n", flag("-q"))
 	b.WriteString("  This matches cat/ls/grep behavior: process what you can, warn, exit non-zero.\n\n")
 
-	// ── Common errors ───────────────────────────────────────────────────
-	head("COMMON ERRORS")
-	fmt.Fprintf(&b, "  %s\n", bad("\"No text files found matching your criteria.\""))
-	fmt.Fprintf(&b, "    → If the target is ignored, name its complete relative path or add %s.\n", flag("--no-ignore"))
-	b.WriteString("    → Target may be empty or contain only binary files.\n")
-	b.WriteString("    → Check for typos in the target path.\n\n")
-	fmt.Fprintf(&b, "  %s\n", bad("\"No lines matched --snippet '...'.\""))
-	b.WriteString("    → The pattern is a regular expression: escape ( ) [ ] . * + ? and similar,\n")
-	b.WriteString("      e.g. 'Main\\(' for \"Main(\"; \\n means a line break, not the text \\n.\n")
-	b.WriteString("    → Uppercase letters make it case-sensitive.\n\n")
-	fmt.Fprintf(&b, "  %s\n", bad("\"no files at depth N\""))
-	b.WriteString("    → Depth counts path segments below each target (like rg --max-depth).\n")
-	b.WriteString("    → The error shows the actual depth range. Use the suggested value.\n\n")
-	fmt.Fprintf(&b, "  %s\n", bad("\"positional targets must come before modifiers.\""))
-	b.WriteString("    → Move targets to the left of --only/--exclude/etc.\n")
-	fmt.Fprintf(&b, "    → Use %s for a new scope with different targets.\n\n", flag("--then"))
-	fmt.Fprintf(&b, "  %s\n", bad("\"Warning: ... not found (scope N).\""))
-	b.WriteString("    → Target could not be resolved. Output for other targets still emitted.\n")
-	b.WriteString("    → Exit code is 1 (not 0) even when other targets succeed.\n")
-	fmt.Fprintf(&b, "    → Warnings print to stderr even with %s or %s.\n\n", flag("-q"), flag("--headless"))
-
 	// ── Limitations ────────────────────────────────────────────────────
 	head("LIMITATIONS")
 	b.WriteString("  Interactive membership stays fixed within a run. Completed previews may\n")
@@ -837,7 +833,7 @@ func fullHelpText(version, hissDisplayPath string, colors platform.Palette, usag
 	writeAlignedHelpRows(&b, "    ", flag, []helpRow{
 		{Left: "--headless", Right: "Script mode: stdout output, quiet stderr, no prompts"},
 		{Left: "", Right: "(rejects bare --, fuzzy ambiguity, token-warn prompt)"},
-		{Left: "-q, --quiet", Right: "No prompts, decorations, or tree preview"},
+		{Left: "-q, --quiet", Right: "No yes/no prompts, decorations, or tree preview"},
 		{Left: "-p, --print", Right: "Stdout instead of clipboard"},
 		{Left: "-r, --raw", Right: "Bare file body, no wrappers or numbers"},
 		{Left: "-tl, --token-limit [N]", Right: "Limit source to ~N tokens (default 100000; global)"},

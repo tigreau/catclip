@@ -57,7 +57,7 @@ func TestOnlyTreeHeadlessReports(t *testing.T) {
 			if err != nil || !strings.Contains(out.String(), "SOURCE_SECRET") || strings.Contains(out.String(), "Count:") {
 				t.Fatalf("ordinary headless changed: %v %s", err, &out)
 			}
-		} else if err == nil || out.Len() != 0 || !strings.Contains(diag.String(), "No text files found") {
+		} else if err == nil || out.Len() != 0 || !strings.Contains(diag.String(), "matched no file") {
 			t.Fatalf("empty result: %v %s / %s", err, &out, &diag)
 		}
 	}

@@ -341,7 +341,7 @@ func TestParseArgsRejectedCommandShapes(t *testing.T) {
 	}{
 		{name: "bare invocation", wantText: "no target specified"},
 		{name: "modifier without target", args: []string{"--changed-diff"}, wantText: "no target specified"},
-		{name: "retired internal tree payload", args: []string{"--internal-tree-payload"}, wantText: "Unknown option '--internal-tree-payload'"},
+		{name: "retired internal tree payload", args: []string{"--internal-tree-payload"}, wantText: "Unknown flag '--internal-tree-payload'"},
 		{name: "recent non-integer", args: []string{"src", "--recent", "later"}, wantText: "--recent takes an optional positive integer"},
 		{name: "recent equals", args: []string{"src", "--recent=5"}, wantText: "--recent requires a space before the value"},
 		{name: "size non-integer", args: []string{"src", "--size", "large"}, wantText: "--size expects integer KiB values"},
@@ -350,7 +350,7 @@ func TestParseArgsRejectedCommandShapes(t *testing.T) {
 		{name: "size max before min", args: []string{"src", "--size", "100", "10"}, wantText: "--size max (10) must be >= min (100)"},
 		{name: "size too many", args: []string{"src", "--size", "1", "2", "3"}, wantText: "--size takes at most two values"},
 		{name: "size equals", args: []string{"src", "--size=10"}, wantText: "--size requires a space before the value"},
-		{name: "size unknown flag boundary", args: []string{"src", "--size", "--foo"}, wantText: "Unknown option '--foo'"},
+		{name: "size unknown flag boundary", args: []string{"src", "--size", "--foo"}, wantText: "Unknown flag '--foo'"},
 		{name: "depth zero", args: []string{"src", "--depth", "0"}, wantText: "--depth takes a positive integer"},
 		{name: "depth equals", args: []string{"src", "--depth=2"}, wantText: "--depth requires a space before the value"},
 		{name: "bare dash target", args: []string{"-"}, wantText: "'-' is not a valid target path"},
@@ -488,7 +488,7 @@ func TestRunHeadlessRejectsBareDoubleDash(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected --headless . -- to fail")
 	}
-	if !strings.Contains(err.Error(), "headless mode") {
+	if !strings.Contains(err.Error(), "which --headless doesn't allow") {
 		t.Fatalf("expected headless error, got: %v", err)
 	}
 }
@@ -534,7 +534,7 @@ func TestInternalCommandRetiredTreePayloadMessageNotShadowed(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected retired --internal-tree-payload to fail")
 	}
-	if !strings.Contains(err.Error(), "Unknown option '--internal-tree-payload'") {
+	if !strings.Contains(err.Error(), "Unknown flag '--internal-tree-payload'") {
 		t.Fatalf("expected retired flag error, got: %v", err)
 	}
 	if strings.Contains(err.Error(), "--headless") {
@@ -582,7 +582,7 @@ func TestRunTreatsRepeatedOnlyAsSequentialStages(t *testing.T) {
 	if stdout.Len() != 0 {
 		t.Fatalf("expected no stdout after sequential stages removed all files, got %q", stdout.String())
 	}
-	if !strings.Contains(stderr.String(), "No text files found matching your criteria.") {
+	if !strings.Contains(stderr.String(), "--only 'b.ts' matched no file or folder.") {
 		t.Fatalf("expected no-match stderr, got %q", stderr.String())
 	}
 }
@@ -1145,7 +1145,9 @@ func TestRunRawAllowedWithoutPrint(t *testing.T) {
 	}
 }
 
-func TestRunRawRejectsPathsOutput(t *testing.T) {
+// A path list is already plain, so --raw leaves it as it is (v0.7.17); it
+// was refused before.
+func TestRunRawLeavesPathsOutputAsItIs(t *testing.T) {
 	project := setupTestProject(t, map[string]string{
 		"main.go": "package main\n",
 	})
@@ -1153,12 +1155,11 @@ func TestRunRawRejectsPathsOutput(t *testing.T) {
 	cfg := parseInProject(t, project, []string{"--quiet", "--print", "main.go", "--paths", "--raw"})
 
 	var stdout, stderr bytes.Buffer
-	err := run(cfg, &stdout, &stderr)
-	if err == nil {
-		t.Fatal("expected raw mode to reject --paths")
+	if err := run(cfg, &stdout, &stderr); err != nil {
+		t.Fatalf("--raw --paths: %v\n%s", err, stderr.String())
 	}
-	if !strings.Contains(err.Error(), "--raw cannot be combined with --paths") {
-		t.Fatalf("unexpected error: %v", err)
+	if got := stdout.String(); got != "main.go\n" {
+		t.Fatalf("stdout = %q, want the plain path", got)
 	}
 }
 
@@ -2114,10 +2115,10 @@ func TestRunBareDirectoryLikeTargetStillGuidesTowardDirectTargeting(t *testing.T
 	}
 
 	errOut := stderr.String()
-	if !strings.Contains(errOut, `Warning: No file or directory 'missing-tests' found`) {
+	if !strings.Contains(errOut, `Warning: No file or folder named 'missing-tests', and no similar name (fuzzy search)`) {
 		t.Fatalf("expected missing target warning, got:\n%s", errOut)
 	}
-	if !strings.Contains(errOut, `For ignored paths, name the complete relative path or add --no-ignore.`) {
+	if !strings.Contains(errOut, `Ignored files are skipped: name the complete path, or add -ni (--no-ignore).`) {
 		t.Fatalf("expected ignored-path guidance, got:\n%s", errOut)
 	}
 }
@@ -2646,10 +2647,10 @@ func TestRunMissingFileTargetShowsDirectFilenameGuidance(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected no-files-matched error")
 	}
-	if !strings.Contains(stderr.String(), "Direct file targets use exact basenames first. Non-exact file shorthand is resolved by fzf across visible directories.") {
+	if !strings.Contains(stderr.String(), "and no similar name (fuzzy search).") {
 		t.Fatalf("expected updated direct filename guidance, got:\n%s", stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "For ignored files, name the complete relative path or add --no-ignore.") {
+	if !strings.Contains(stderr.String(), "Ignored files are skipped: name the complete path, or add -ni (--no-ignore).") {
 		t.Fatalf("expected blocked-directory guidance, got:\n%s", stderr.String())
 	}
 }
@@ -2839,11 +2840,20 @@ func TestRunGlobZeroMatchMissingPrefixUsesFuzzyTargetGuidanceWithoutInclude(t *t
 	_ = run(cfg, &stdout, &stderr)
 	message := stderr.String()
 
-	if !strings.Contains(message, "target globs do not fuzzy-match directory segments") {
-		t.Fatalf("expected cwd-relative glob explanation, got:\n%s", message)
+	// Plain words (user, 2026-11-29): the folder is missing, and the nearest
+	// existing folder (here the project) can be seen as a tree.
+	for _, want := range []string{
+		"The folder 'common' doesn't exist.\n  To see every file as a tree, without copying (both do the same):\n    catclip . -ot\n    catclip . --only-tree",
+	} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("missing %q in:\n%s", want, message)
+		}
 	}
-	if !strings.Contains(message, "catclip common\n") || !strings.Contains(message, "catclip common --depth 1") {
-		t.Fatalf("expected navigation-first recovery commands, got:\n%s", message)
+	// No "similar name" suggestion: agents read it as a contradiction.
+	for _, old := range []string{"cwd-relative", "fuzzy-match", "--depth 1", "similar name", "catclip common\n"} {
+		if strings.Contains(message, old) {
+			t.Fatalf("old wording %q in:\n%s", old, message)
+		}
 	}
 	if strings.Contains(message, "catclip common --include common") {
 		t.Fatalf("missing glob prefix must not be misdiagnosed as ignored, got:\n%s", message)
@@ -2857,9 +2867,23 @@ func TestRunGlobZeroMatchMissingPrefixUsesFuzzyTargetGuidanceWithoutInclude(t *t
 	stderr.Reset()
 	_ = run(cfg, &stdout, &stderr)
 	message = stderr.String()
-	if !strings.Contains(message, `catclip common --only "*.ts"`) ||
-		!strings.Contains(message, `catclip common --depth 1 --only "*.ts"`) {
-		t.Fatalf("expected typed navigation-first recovery commands, got:\n%s", message)
+	if !strings.Contains(message, "The folder 'common' doesn't exist.") ||
+		strings.Contains(message, "--only \"") || strings.Contains(message, "--depth 1") {
+		t.Fatalf("expected only the missing folder and the file list, got:\n%s", message)
+	}
+
+	// Under --headless the nearest existing folder is a plain path list, and
+	// the suggestion doesn't repeat --headless.
+	project = setupTestProject(t, map[string]string{"app/product/[handle]/page.tsx": "export {}\n"})
+	cfg = parseInProject(t, project, []string{"--headless", "app/products/[id]/page.tsx"})
+	stdout.Reset()
+	stderr.Reset()
+	_ = run(cfg, &stdout, &stderr)
+	message = stderr.String()
+	if !strings.Contains(message, "The folder 'app/products' doesn't exist.") ||
+		!strings.Contains(message, "To list every file in 'app':\n    catclip app --paths") ||
+		strings.Contains(message, "-ot") || strings.Contains(message, "--paths --headless") {
+		t.Fatalf("expected the headless list of the nearest folder, got:\n%s", message)
 	}
 	if strings.Contains(message, "catclip common --include common") {
 		t.Fatalf("typed missing glob prefix must not be misdiagnosed as ignored, got:\n%s", message)
@@ -3112,11 +3136,14 @@ func TestRunSuppressesGenericFooterOnlyWhenEveryEmptyScopeIsExplained(t *testing
 	project := setupTestProject(t, map[string]string{
 		"src/app.go": "package src\n",
 	})
+	if err := os.Mkdir(filepath.Join(project, "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 
 	allExplained := parseInProject(t, project, []string{"--print", "missing/*.go", "--then", "absent/*.ts", "--paths"})
 	var stdout, stderr bytes.Buffer
 	_ = run(allExplained, &stdout, &stderr)
-	if strings.Contains(stderr.String(), "Possible causes:") {
+	if strings.Contains(stderr.String(), "No files found") {
 		t.Fatalf("all conclusively explained scopes must suppress the generic footer:\n%s", stderr.String())
 	}
 	for _, want := range []string{"(scope 1)", "(scope 2)"} {
@@ -3125,20 +3152,23 @@ func TestRunSuppressesGenericFooterOnlyWhenEveryEmptyScopeIsExplained(t *testing
 		}
 	}
 
-	mixed := parseInProject(t, project, []string{"--print", "missing/*.go", "--then", ".", "--only", "*.rs", "--paths"})
+	// An empty folder in a second scope is not explained by scope 1's warning.
+	mixed := parseInProject(t, project, []string{"--print", "missing/*.go", "--then", "empty", "--paths"})
 	stdout.Reset()
 	stderr.Reset()
 	_ = run(mixed, &stdout, &stderr)
-	if !strings.Contains(stderr.String(), "Possible causes:") {
+	if !strings.Contains(stderr.String(), "No files found") {
 		t.Fatalf("an unexplained empty scope must retain the generic footer:\n%s", stderr.String())
 	}
 
+	// A sibling target emptied by a later filter is explained by that filter
+	// (v0.7.17), not by the glob warning.
 	mixedTargets := parseInProject(t, project, []string{"--print", "missing/*.go", "src", "--only", "*.rs", "--paths"})
 	stdout.Reset()
 	stderr.Reset()
 	_ = run(mixedTargets, &stdout, &stderr)
-	if !strings.Contains(stderr.String(), "Possible causes:") {
-		t.Fatalf("a glob warning must not explain a sibling target emptied by a later stage:\n%s", stderr.String())
+	if !strings.Contains(stderr.String(), "--only '*.rs' matched no file.") {
+		t.Fatalf("the filter that emptied the scope must name itself:\n%s", stderr.String())
 	}
 }
 
@@ -3195,7 +3225,7 @@ func TestRunNoMatchSuppressesGenericFooterWhenEveryTargetIsExplained(t *testing.
 	if strings.Contains(errOut, "No text files found matching your criteria.") || strings.Contains(errOut, "Possible causes:") {
 		t.Fatalf("fully explained targets must suppress the generic footer:\n%s", errOut)
 	}
-	if first := strings.Index(errOut, "Warning: No file or directory 'include' found"); first == -1 {
+	if first := strings.Index(errOut, "Warning: No file or folder named 'include', and no similar name"); first == -1 {
 		t.Fatalf("expected missing-target warning, got:\n%s", errOut)
 	} else if second := strings.Index(errOut, "'index.js' is hidden by an ignored ancestor"); second == -1 || first > second {
 		t.Fatalf("expected diagnostics in target order, got:\n%s", errOut)
@@ -5777,7 +5807,7 @@ func TestRunMixedMissingAndUnexplainedTargetKeepsGenericFooter(t *testing.T) {
 	if !strings.Contains(message, "zzzznothing") {
 		t.Fatalf("expected precise warning for missing target:\n%s", message)
 	}
-	if !strings.Contains(message, "Possible causes:") {
+	if !strings.Contains(message, "'empty' has no files, not even ignored ones.") {
 		t.Fatalf("unexplained empty directory must retain generic footer:\n%s", message)
 	}
 	if stdout.Len() != 0 {
@@ -6001,15 +6031,14 @@ func TestRunRawWithThenScope(t *testing.T) {
 		}
 	})
 
-	t.Run("paths in second scope rejects raw", func(t *testing.T) {
+	t.Run("paths in second scope run straight after the raw contents", func(t *testing.T) {
 		cfg := parseInProject(t, project, []string{"--quiet", "--print", "a.txt", "--then", "b.txt", "--paths", "--raw"})
 		var stdout, stderr bytes.Buffer
-		err := run(cfg, &stdout, &stderr)
-		if err == nil {
-			t.Fatal("expected raw mode to reject --paths in the second scope")
+		if err := run(cfg, &stdout, &stderr); err != nil {
+			t.Fatalf("--raw with --paths in the second scope: %v\n%s", err, stderr.String())
 		}
-		if !strings.Contains(err.Error(), "--raw cannot be combined with --paths") {
-			t.Fatalf("unexpected error: %v", err)
+		if got, want := stdout.String(), "alpha1\nalpha2\nalpha3\nb.txt\n"; got != want {
+			t.Fatalf("stdout = %q, want %q", got, want)
 		}
 	})
 

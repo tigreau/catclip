@@ -94,7 +94,7 @@ func executePlanOutput(ctx outputExecutionContext, state outputExecutionState) e
 	if !ctx.Invocation.Headless {
 		ctx.Render, diagnostics = ctx.Render.WithScopeDiagnostics(state.Plan, diagnostics)
 	}
-	if err := writeDiscoveryDiagnostics(diagnostics, ctx.Stderr, ctx.Colors); err != nil {
+	if err := writeDiscoveryDiagnostics(withoutSingleScopeSuffix(diagnostics, len(state.Scopes)), ctx.Stderr, ctx.Colors); err != nil {
 		return err
 	}
 	if err := state.Plan.WriteLineOmissions(ctx.Stderr, ctx.Colors); err != nil {
@@ -190,7 +190,15 @@ func executeEmptyOutput(ctx outputExecutionContext, state outputExecutionState) 
 			return err
 		}
 	} else if !state.Summary.AllEmptyScopesExplained(len(state.Scopes)) {
-		if err := discovery.WriteNoFilesMatchedMessage(state.Scopes, ctx.Stderr, ctx.Colors, state.Summary.HadSelectionCancel); err != nil {
+		// A blank line only after an earlier message (a warning or notice
+		// above); on its own the fallback starts at the top, like every
+		// other message (v0.7.17).
+		if len(state.Diagnostics) > 0 || (!ctx.Invocation.Quiet && len(state.Notices) > 0) {
+			if _, err := fmt.Fprintln(ctx.Stderr); err != nil {
+				return err
+			}
+		}
+		if err := discovery.WriteNoFilesMatchedMessage(state.Scopes, ctx.Invocation.WorkingDir, ctx.Stderr, ctx.Colors, state.Summary.HadSelectionCancel); err != nil {
 			return err
 		}
 	}

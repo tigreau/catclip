@@ -85,7 +85,7 @@ func TestCanonicalValidationConstructors(t *testing.T) {
 		{
 			name: "unknown option",
 			err:  UnknownOptionError("--wat"),
-			want: "Error: Unknown option '--wat'\n  Run 'catclip --help' for available options.",
+			want: "Error: Unknown flag '--wat'\n  Run 'catclip --help' for every flag.",
 		},
 		{
 			name: "snippet context",
@@ -105,7 +105,7 @@ func TestCanonicalValidationConstructors(t *testing.T) {
 		{
 			name: "lines value",
 			err:  LinesInvalidValueError("last"),
-			want: "Error: --lines expects line numbers: --lines [START [END]]\n  START and END must be integers (got \"last\").",
+			want: "Error: --lines expects line numbers: --lines [START [END]]\n  START and END must be integers (got \"last\").\n  Example: --lines 1 20",
 		},
 	}
 	for _, tt := range tests {

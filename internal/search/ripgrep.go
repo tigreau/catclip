@@ -785,7 +785,7 @@ func RunRipgrepMatchLines(pattern string, absPaths []string) (map[string][]int, 
 						"chunks", platform.InternalBenchInt(chunks),
 						"matches", platform.InternalBenchInt(len(matches)),
 					)
-					return nil, ErrRipgrepBadPattern
+					return nil, badPatternError(pattern)
 				}
 				// Exit 2 without a pattern error: unreadable/vanished
 				// listed file; parse the chunk's partial output instead
@@ -910,7 +910,7 @@ func FirstMatchLinePerFile(pattern string, absPaths []string) (map[string]int, e
 						"chunks", platform.InternalBenchInt(chunks),
 						"matches", platform.InternalBenchInt(len(out)),
 					)
-					return nil, ErrRipgrepBadPattern
+					return nil, badPatternError(pattern)
 				}
 				// Exit 2 without a pattern error: unreadable/vanished
 				// listed file; parse the chunk's partial output instead
@@ -1042,7 +1042,7 @@ func RunRipgrepMatches(pattern string, absPaths []string, invert ...bool) (map[s
 						"chunks", platform.InternalBenchInt(chunks),
 						"matches", platform.InternalBenchInt(len(matches)),
 					)
-					return nil, ErrRipgrepBadPattern
+					return nil, badPatternError(pattern)
 				}
 				// Exit 2 without a pattern error: an explicitly listed
 				// file was unreadable or vanished mid-session; rg still
@@ -1224,7 +1224,7 @@ func RunRipgrepDirect(workingDir, target, pattern, hissPath string, opts ...Dire
 			recordContentAccessFailures(cmd.Dir, stderr.Bytes())
 			if isRipgrepBadPatternStderr(stderr.Bytes()) {
 				finishBench("err", "true", "bad_pattern", "true")
-				return nil, ErrRipgrepBadPattern
+				return nil, badPatternError(pattern)
 			}
 			// Exit 2 without a pattern error: rg hit unreadable files
 			// mid-walk (locked, permission-denied, cloud placeholder)
@@ -1326,7 +1326,7 @@ func RunRipgrepDirectMatchLines(workingDir, target, pattern, hissPath string, op
 			recordContentAccessFailures(cmd.Dir, stderr.Bytes())
 			if isRipgrepBadPatternStderr(stderr.Bytes()) {
 				finishBench("err", "true", "bad_pattern", "true")
-				return nil, ErrRipgrepBadPattern
+				return nil, badPatternError(pattern)
 			}
 			// Exit 2 without a pattern error: unreadable files mid-walk;
 			// rg still printed rows for everything it could read. Fall

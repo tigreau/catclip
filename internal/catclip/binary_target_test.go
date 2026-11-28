@@ -22,7 +22,7 @@ func TestRunExactBinaryOnlyTargetGuidance(t *testing.T) {
 					t.Fatal("expected empty result")
 				}
 				message := stderr.String()
-				if !strings.Contains(message, "Binary files were excluded") || !strings.Contains(message, "--with-binaries") {
+				if !strings.Contains(message, "has only binary files.") || !strings.Contains(message, "-wb") {
 					t.Fatalf("missing classification guidance: %s", message)
 				}
 				for _, bad := range []string{"hidden by", "Name the ignored path", "Possible causes:"} {
@@ -39,7 +39,7 @@ func TestRunExactBinaryOnlyTargetGuidance(t *testing.T) {
 				if err := run(parseInProject(t, project, args), &stdout, &stderr); err != nil {
 					t.Fatalf("binary override failed: %v\n%s", err, stderr.String())
 				}
-				if !strings.Contains(stdout.String(), "bin/tool") || strings.Contains(stderr.String(), "Binary files were excluded") {
+				if !strings.Contains(stdout.String(), "bin/tool") || strings.Contains(stderr.String(), "has only binary files") {
 					t.Fatalf("binary override lost target: stdout=%s stderr=%s", stdout.String(), stderr.String())
 				}
 			})
@@ -78,7 +78,7 @@ func TestRunNoIgnoreBinaryOnlyTargetGuidance(t *testing.T) {
 	if err := run(parseInProject(t, project, args), &stdout, &stderr); err == nil {
 		t.Fatal("expected empty text selection")
 	}
-	if !strings.Contains(stderr.String(), "--with-binaries") || strings.Contains(stderr.String(), "hidden by") {
+	if !strings.Contains(stderr.String(), "catclip bin --no-ignore -wb") || strings.Contains(stderr.String(), "hidden by") {
 		t.Fatalf("no-ignore changed diagnostic: %s", stderr.String())
 	}
 }

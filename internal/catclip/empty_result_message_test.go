@@ -19,7 +19,9 @@ func TestEmptyGitFilteredMessageDoesNotClaimCleanRepository(t *testing.T) {
 		t.Fatalf("err=%v stdout=%q stderr=%q", err, stdout.String(), stderr.String())
 	}
 	message := stderr.String()
-	for _, want := range []string{"No files matched the requested targets and filters.", "Git selection requested: --unstaged", "git status --short", "--all-ignore-rules", "(.hiss + .gitignore)", "--hiss"} {
+	// --only removed the last changed file, so it names itself (v0.7.17); the
+	// list suggestion keeps the Git selection without the diff form.
+	for _, want := range []string{"--only '*.absent' matched no file.", "catclip . --unstaged --paths"} {
 		if !strings.Contains(message, want) {
 			t.Fatalf("missing %q: %s", want, message)
 		}

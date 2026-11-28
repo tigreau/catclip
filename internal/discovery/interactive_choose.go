@@ -17,10 +17,15 @@ import (
 	"github.com/tigreau/catclip/internal/theme"
 )
 
-func (r *Resolver) ChooseRootTargetMatches(query, prompt string, includeCopyAll bool, selectedPaths []string) ([]TargetMatch, error) {
+// ChooseRootTargetMatches resolves a target in the start session. opened
+// reports whether a picker actually opened: an exact name match is returned
+// without one, and such a step must not count as interactive (it would become
+// a step Esc returns to that reruns itself, and open the output screen;
+// v0.7.17, user 2026-11-27).
+func (r *Resolver) ChooseRootTargetMatches(query, prompt string, includeCopyAll bool, selectedPaths []string) ([]TargetMatch, bool, error) {
 	query = NormalizeInteractivePickerQuery(query)
 	if SelectionContainsAll(selectedPaths) {
-		return nil, ErrSelectionCancelled
+		return nil, false, ErrSelectionCancelled
 	}
 	stopSpinner := func() {}
 	if !r.Cfg.Quiet && !r.Cfg.Headless {
@@ -44,7 +49,7 @@ func (r *Resolver) ChooseRootTargetMatches(query, prompt string, includeCopyAll 
 		allTargets, err = r.allVisibleTargets()
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// Startup probing and headless resolution already give exact basenames
 	// priority over fuzzy path matches. Preserve that same candidate set when
@@ -65,10 +70,10 @@ func (r *Resolver) ChooseRootTargetMatches(query, prompt string, includeCopyAll 
 		options = append([]TargetMatch{{Path: ".", Kind: "all"}}, options...)
 	}
 	if len(options) == 0 {
-		return nil, ErrSelectionCancelled
+		return nil, false, ErrSelectionCancelled
 	}
 	if match, ok := exactInteractiveTargetMatch(options, query); ok {
-		return []TargetMatch{match}, nil
+		return []TargetMatch{match}, false, nil
 	}
 	sizeCapture := r.ensureTargetPreviewSizeCapture(previewInventory)
 	// The picker-specific setup also stops the capture so it can join its
@@ -79,7 +84,7 @@ func (r *Resolver) ChooseRootTargetMatches(query, prompt string, includeCopyAll 
 
 	path, err := FuzzyResolverBinary()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	labels, index := TargetMatchLabels(options)
@@ -91,7 +96,7 @@ func (r *Resolver) ChooseRootTargetMatches(query, prompt string, includeCopyAll 
 	revealedHeader := styledTargetPickerHeaderWithSymbols(prompt, r.StartupEscHint, colors)
 	selectedLabels, inventoryLease, err := chooseManyTargetMatchesWithFzfChrome(path, query, prompt, header, revealedHeader, labels, previewInventory, r.GitCtx, sizeCapture, false, r.WithBinaries)
 	if err != nil {
-		return nil, err
+		return nil, true, err
 	}
 	// Until a valid target row is committed, the lease remains responsible for
 	// cleanup. This makes an immediate Enter safe: picker.Run may return before
@@ -106,16 +111,16 @@ func (r *Resolver) ChooseRootTargetMatches(query, prompt string, includeCopyAll 
 		if ok {
 			if match.Kind == "all" {
 				inventoryLease.TransferTo(r)
-				return []TargetMatch{match}, nil
+				return []TargetMatch{match}, true, nil
 			}
 			selected = append(selected, match)
 		}
 	}
 	if len(selected) == 0 {
-		return nil, ErrSelectionCancelled
+		return nil, true, ErrSelectionCancelled
 	}
 	inventoryLease.TransferTo(r)
-	return selected, nil
+	return selected, true, nil
 }
 
 func targetPickerMatchSets(allTargets []TargetMatch, noIgnore bool, query string) (candidates, previewInventory []TargetMatch) {

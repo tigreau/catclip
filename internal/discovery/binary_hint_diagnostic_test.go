@@ -28,7 +28,7 @@ func TestBinaryGlobHintUsesTargetLocalEvidenceWithoutRediscovery(t *testing.T) {
 				want += " --no-ignore"
 			}
 			want += " -wb"
-			if !strings.Contains(message, want) || !strings.Contains(message, "Binary files were excluded") || strings.Contains(message, "\x1b") {
+			if !strings.Contains(message, want) || !strings.Contains(message, "Only binary files match") || strings.Contains(message, "\x1b") {
 				t.Fatalf("wrong hint: %s", message)
 			}
 			if diagnostics[0].IsTargetNotFound {
@@ -42,7 +42,7 @@ func TestBinaryGlobHintUsesTargetLocalEvidenceWithoutRediscovery(t *testing.T) {
 				r.WithBinaries = withBinaries
 				r.lastClassificationExcludedBinary = true
 				_, diagnostics, _, _, err = r.resolveGlobTarget(0, "*.absent", platform.Palette{})
-				if err != nil || len(diagnostics) != 1 || strings.Contains(diagnostics[0].Message, "Binary files were excluded") {
+				if err != nil || len(diagnostics) != 1 || strings.Contains(diagnostics[0].Message, "Only binary files match") {
 					t.Fatalf("stale binary evidence: diagnostics=%v err=%v", diagnostics, err)
 				}
 			}
@@ -55,7 +55,7 @@ func TestMissingTargetBinaryAdviceIsConditional(t *testing.T) {
 	// must work with no filesystem evidence and must not claim files exist.
 	r := Resolver{NoIgnore: true}
 	message := targetNotFoundOrIgnoredAncestorMessage(&r, "absent.jar", 0, platform.Palette{})
-	if !strings.Contains(message, "For binary files,") || strings.Contains(message, "Binary files were excluded") {
+	if !strings.Contains(message, "Binary files are skipped") || strings.Contains(message, "only binary files") {
 		t.Fatalf("wrong conditional advice: %s", message)
 	}
 	r.WithBinaries = true
